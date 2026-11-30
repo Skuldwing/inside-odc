@@ -180,6 +180,12 @@ export default function CMXalette() {
   const [networkModalOpen, setNetworkModalOpen] = useState(false);
   const [networkDraft, setNetworkDraft] = useState(emptyNetwork());
   const [presentations, setPresentations] = useState([]);
+  const [contentAssets, setContentAssets] = useState([]);
+  const [contentFile, setContentFile] = useState(null);
+  const [contentTitle, setContentTitle] = useState("");
+  const [contentsLoading, setContentsLoading] = useState(true);
+  const [contentsError, setContentsError] = useState("");
+  const [uploadingContent, setUploadingContent] = useState(false);
   const [presentationsLoading, setPresentationsLoading] = useState(true);
   const [presentationsError, setPresentationsError] = useState("");
   const [presentationModalOpen, setPresentationModalOpen] = useState(false);
@@ -206,6 +212,15 @@ export default function CMXalette() {
       .then((response) => { if (active) setPresentations(response.data || []); })
       .catch((error) => { if (active) setPresentationsError(error?.response?.data?.error || "Impossible de charger les PowerPoints."); })
       .finally(() => { if (active) setPresentationsLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/xalette/contents")
+      .then((response) => { if (active) setContentAssets(response.data || []); })
+      .catch((error) => { if (active) setContentsError(error?.response?.data?.error || "Impossible de charger les contenus."); })
+      .finally(() => { if (active) setContentsLoading(false); });
     return () => { active = false; };
   }, []);
 
@@ -333,6 +348,44 @@ export default function CMXalette() {
     }
   };
 
+  const uploadContent = async (event) => {
+    event.preventDefault();
+    if (!contentFile) return;
+    setUploadingContent(true);
+    setContentsError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", contentFile);
+      formData.append("title", contentTitle.trim() || contentFile.name);
+      const response = await api.post("/xalette/contents", formData, { headers: { "Content-Type": "multipart/form-data" } });
+      setContentAssets((current) => [response.data, ...current]);
+      setContentFile(null);
+      setContentTitle("");
+      const input = document.getElementById("xalette-content-file");
+      if (input) input.value = "";
+    } catch (error) {
+      setContentsError(error?.response?.data?.error || "Le contenu n’a pas pu être déposé.");
+    } finally {
+      setUploadingContent(false);
+    }
+  };
+
+  const downloadContent = async (asset) => {
+    try {
+      const response = await api.get(`/xalette/contents/${asset.id}/download`, { responseType: "blob" });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = asset.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setContentsError(error?.response?.data?.error || "Le téléchargement a échoué.");
+    }
+  };
+
   const openNewPost = (date = weekDate) => {
     setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
     setModalOpen(true);
@@ -439,6 +492,27 @@ export default function CMXalette() {
             {Object.entries(CONTENT_COLORS).filter(([type]) => type !== "Autre").map(([type, color]) => <span key={type} className={`rounded-full border px-2.5 py-1 ${color}`}>{type}</span>)}
           </div>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Bibliothèque des contenus">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div><p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-600">Bibliothèque éditoriale</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Fichiers des publications</h2><p className="mt-1 text-sm text-slate-500">Dépose les visuels, vidéos et documents à utiliser dans tes publications.</p></div>
+          <span className="w-fit rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-700">Images, vidéos, PDF, Word ou PowerPoint · 25 Mo max.</span>
+        </div>
+        <form onSubmit={uploadContent} className="grid gap-3 rounded-2xl border border-dashed border-orange-200 bg-orange-50/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <label className="block text-xs font-bold text-slate-600">Nom du contenu <input value={contentTitle} onChange={(event) => setContentTitle(event.target.value)} placeholder="Ex. Visuel annonce atelier" maxLength={180} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-orange-400" /></label>
+          <label className="block text-xs font-bold text-slate-600">Choisir un fichier <input id="xalette-content-file" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx" onChange={(event) => { const file = event.target.files?.[0] || null; setContentFile(file); if (file && !contentTitle) setContentTitle(file.name.replace(/\.[^.]+$/, "")); }} className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white text-sm font-normal file:mr-3 file:border-0 file:bg-slate-100 file:px-3 file:py-2.5 file:text-xs file:font-bold" /></label>
+          <button type="submit" disabled={!contentFile || uploadingContent} className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50">{uploadingContent ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{uploadingContent ? "Dépôt…" : "Déposer le fichier"}</button>
+        </form>
+        {contentsError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{contentsError}</p>}
+        {contentsLoading ? <p className="py-4 text-center text-sm text-slate-500">Chargement des contenus…</p> : contentAssets.length === 0 ? <p className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">Aucun fichier déposé pour le moment.</p> : (
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {contentAssets.map((asset) => <article key={asset.id} className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 p-3">
+              <div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-700"><FileText className="h-5 w-5" /></span><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-800">{asset.title}</p><p className="truncate text-xs text-slate-500" title={asset.filename}>{asset.filename} · {formatFileSize(asset.file_size)}</p><p className="font-mono text-[10px] font-semibold text-orange-700">{asset.reference}</p></div></div>
+              <button type="button" onClick={() => downloadContent(asset)} aria-label={`Télécharger ${asset.title}`} className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-orange-300 hover:text-orange-700"><Download className="h-4 w-4" /></button>
+            </article>)}
+          </div>
+        )}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
