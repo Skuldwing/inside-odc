@@ -1620,6 +1620,7 @@ export default function Activities({
           canEdit={!isViewer}
           onEdit={openEdit}
           onDelete={handleDelete}
+          peutSupprimer={peutSupprimer}
           onQrCode={setQrActivity}
           onExport={handleExportActivity}
           onDownloadReport={handlePreviewReport}
@@ -4116,6 +4117,7 @@ function CalendarView({
   onDownloadReport,
   onOpenGallery,
   showQrCode,
+  peutSupprimer,
 }) {
   const [selectedDay, setSelectedDay] = useState(null);
 
@@ -4238,11 +4240,17 @@ function CalendarView({
                 <div className="space-y-0.5">
                   {dayActivities.slice(0, 2).map((a) => {
                     const c = STATUS_COLORS[a.status] || STATUS_COLORS.planned;
+                    /* Signalée ou rejetée par ODC : en rouge, comme sur les
+                       cartes de la liste. */
                     return (
                       <div
                         key={a.id}
-                        className={`rounded px-1 py-0.5 text-xs leading-tight truncate font-medium ${c.bg} ${c.text}`}
+                        className={`rounded px-1 py-0.5 text-xs leading-tight truncate font-medium ${
+                          a.a_corriger ? "bg-red-100 text-red-800 ring-1 ring-red-300" : `${c.bg} ${c.text}`
+                        }`}
+                        title={a.a_corriger ? `${a.needs_attention ? "À corriger" : "Rejetée"} : ${(a.needs_attention ? a.attention_comment : a.validation_motif) || ""}` : undefined}
                       >
+                        {a.a_corriger ? "⚠ " : ""}
                         {a.title}
                       </div>
                     );
@@ -4270,6 +4278,10 @@ function CalendarView({
                   : "Terminée"}
             </span>
           ))}
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+            À corriger ou rejetée
+          </span>
         </div>
       </div>
 
@@ -4293,7 +4305,7 @@ function CalendarView({
                   activity={activity}
                   canEdit={canEdit && !activity.lecture_seule}
                   onEdit={() => onEdit(activity)}
-                  onDelete={() => onDelete(activity.id)}
+                  onDelete={!peutSupprimer || peutSupprimer(activity) ? () => onDelete(activity.id) : null}
                   onQrCode={() => onQrCode && onQrCode(activity)}
                   onExport={() => onExport && onExport(activity)}
                   onDownloadReport={() =>
