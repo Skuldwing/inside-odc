@@ -34,6 +34,7 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  Trash2,
   Upload,
   UsersRound,
   X,
@@ -200,6 +201,18 @@ export default function CMXalette() {
   const [activeSection, setActiveSection] = useState("ideas");
   const [ideas, setIdeas] = useState(() => { try { return JSON.parse(localStorage.getItem("inside-odc:xalette-ideas-v1") || "[]"); } catch { return []; } });
   const [ideaDraft, setIdeaDraft] = useState("");
+  const [checklistWeek, setChecklistWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const [weeklyTasks, setWeeklyTasks] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("inside-odc:xalette-weekly-tasks-v1") || "{}");
+      const key = format(startOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd");
+      if (!stored[key]) stored[key] = readSaved().tasks;
+      return stored;
+    } catch { return {}; }
+  });
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editTaskDraft, setEditTaskDraft] = useState("");
+  const [motivationIndex, setMotivationIndex] = useState(0);
   const [demoNetworkName, setDemoNetworkName] = useState("Instagram");
   const [demoMetricKey, setDemoMetricKey] = useState("impressions");
   const [networkModalOpen, setNetworkModalOpen] = useState(false);
@@ -232,6 +245,7 @@ export default function CMXalette() {
   }, [saved]);
 
   useEffect(() => { localStorage.setItem("inside-odc:xalette-ideas-v1", JSON.stringify(ideas)); }, [ideas]);
+  useEffect(() => { localStorage.setItem("inside-odc:xalette-weekly-tasks-v1", JSON.stringify(weeklyTasks)); }, [weeklyTasks]);
 
   useEffect(() => {
     let active = true;
@@ -257,6 +271,8 @@ export default function CMXalette() {
   const months = Array.from({ length: 12 }, (_, index) => new Date(weekDate.getFullYear(), index, 1));
   const monthTheme = MONTH_THEMES[addDays(weekStart, 3).getMonth()];
   const weekMood = saved.moods?.[dateInputValue(weekStart)] || "";
+  const checklistWeekKey = dateInputValue(startOfWeek(checklistWeek, { weekStartsOn: 1 }));
+  const currentChecklist = weeklyTasks[checklistWeekKey] || [];
   const sortedPosts = useMemo(
     () => [...saved.posts].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
     [saved.posts],
@@ -279,6 +295,28 @@ export default function CMXalette() {
     ...current,
     tasks: current.tasks.map((task) => task.id === id ? { ...task, done: !task.done } : task),
   }));
+
+  const updateWeekTasks = (updater) => setWeeklyTasks((current) => ({
+    ...current,
+    [checklistWeekKey]: updater(current[checklistWeekKey] || []),
+  }));
+
+  const addWeeklyTask = (event) => {
+    event.preventDefault();
+    const label = taskDraft.trim();
+    if (!label) return;
+    updateWeekTasks((tasks) => [...tasks, { id: crypto.randomUUID(), label, done: false }]);
+    setTaskDraft("");
+  };
+
+  const saveWeeklyTaskEdit = (event, id) => {
+    event.preventDefault();
+    const label = editTaskDraft.trim();
+    if (label) updateWeekTasks((tasks) => tasks.map((task) => task.id === id ? { ...task, label } : task));
+    setEditingTaskId(null);
+  };
+
+  const deleteWeeklyTask = (id) => updateWeekTasks((tasks) => tasks.filter((task) => task.id !== id));
 
   const addTask = (event) => {
     event.preventDefault();
@@ -450,9 +488,11 @@ export default function CMXalette() {
             <p className="mt-1 text-sm text-slate-600 sm:text-base">Ton petit studio pour imaginer, organiser et suivre les contenus ODC.</p>
           </div>
           <div className="flex items-center gap-3 self-end sm:self-center">
-            <div className="hidden text-right sm:block">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Cette semaine</p>
-              <p className="font-bold text-slate-800">{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</p>
+            <div className="rounded-2xl border border-rose-200 bg-white/85 p-3 shadow-sm">
+              <div className="text-right"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Cette semaine ✨</p><p className="font-bold text-slate-800">{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</p></div>
+              <div className="mt-2 flex items-center justify-end gap-3 border-t border-rose-100 pt-2 text-rose-600" aria-label="Raccourcis pour la community manager">
+                <span title="Mentionner" className="text-lg font-black">@</span><span title="Hashtag" className="text-lg font-black">#</span><Heart title="J’aime" className="h-4 w-4"/><MessageCircle title="Commenter" className="h-4 w-4"/><span title="Republier" className="text-lg font-black leading-none">↻</span>
+              </div>
             </div>
             <div className="sticker-sprite h-[120px] w-[120px] shrink-0 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui fait un clin d’œil" />
           </div>
@@ -460,7 +500,6 @@ export default function CMXalette() {
         <div className="pointer-events-none absolute -bottom-12 right-28 h-36 w-36 rounded-full bg-orange-200/50 blur-2xl" />
       </header>
 
-      <div className="flex items-center justify-end gap-4 rounded-xl border border-slate-100 bg-white px-4 py-2 text-slate-500 shadow-sm" aria-label="Actions des réseaux sociaux"><span className="font-black text-orange-600">@</span><span className="font-black text-orange-600">#</span><Heart className="h-4 w-4"/><MessageCircle className="h-4 w-4"/><span className="text-lg leading-none">↻</span><span className="text-xs font-semibold">Republier</span></div>
       <nav className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm" aria-label="Sections Xalette Space">
         <button type="button" onClick={() => setActiveSection("ideas")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "ideas" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><Sparkles className="mr-2 inline h-4 w-4" />Idées de contenu</button>
         <button type="button" onClick={() => setActiveSection("tasks")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "tasks" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><Check className="mr-2 inline h-4 w-4" />Checklist de la semaine</button>
@@ -477,9 +516,14 @@ export default function CMXalette() {
           {ideas.length ? <div className="grid gap-3 sm:grid-cols-2">{ideas.map((idea) => <article key={idea.id} className="flex items-start justify-between gap-3 rounded-2xl border border-orange-100 bg-white p-4"><p className="text-sm font-semibold text-slate-800">{idea.text}</p><button type="button" onClick={() => setIdeas((current) => current.filter((item) => item.id !== idea.id))} aria-label="Supprimer l’idée" className="text-slate-400 hover:text-red-600"><X className="h-4 w-4"/></button></article>)}</div> : <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500">Tes idées enregistrées apparaîtront ici.</p>}
         </section>
       ) : activeSection === "tasks" ? (
-        <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" aria-label="Checklist de la semaine">
-          <div className="rounded-3xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-700">Organisation</p><h2 className="mt-1 text-2xl font-black text-slate-900">Checklist de la semaine</h2></div><span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-700">{saved.tasks.filter((task) => task.done).length}/{saved.tasks.length}</span></div><div className="mt-4 space-y-2">{saved.tasks.map((task) => <button key={task.id} type="button" onClick={() => toggleTask(task.id)} className="flex w-full items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-left">{task.done ? <CheckCircle2 className="h-5 w-5 text-emerald-500"/> : <Circle className="h-5 w-5 text-slate-300"/>}<span className={`flex-1 text-sm ${task.done ? "text-slate-400 line-through" : "text-slate-700"}`}>{task.label}</span></button>)}</div><form onSubmit={addTask} className="mt-3 flex gap-2"><input value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Ajouter une tâche…" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm"/><button aria-label="Ajouter une tâche" className="rounded-xl bg-slate-900 px-3 text-white"><Plus className="h-4 w-4"/></button></form></div>
-          <aside className="relative flex min-h-[240px] flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-rose-50 to-orange-100 p-5"><div><p className="text-xs font-extrabold uppercase tracking-wider text-rose-700">Coin créatif</p><h2 className="mt-1 text-xl font-black text-slate-900">Un pas après l’autre 🧡</h2><p className="mt-2 text-sm text-slate-600">Tes idées, tes tâches et tes publications prennent forme ici.</p></div><div className="sticker-sprite ml-auto mt-3 h-40 w-40 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "100% 100%" }} role="img" aria-label="Sticker Xalette qui travaille sur son ordinateur"/></aside>
+        <section className="space-y-5" aria-label="Checklist de la semaine">
+          <div className="rounded-3xl border border-rose-200 bg-gradient-to-r from-rose-50 via-white to-red-50 p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-rose-700">Organisation semaine par semaine</p><h2 className="mt-1 text-2xl font-black text-slate-900">Ma checklist CM 💌</h2></div><span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">{currentChecklist.filter((task) => task.done).length}/{currentChecklist.length} terminées</span></div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-100 bg-white p-3"><div className="flex items-center gap-2"><button type="button" aria-label="Semaine précédente" onClick={() => setChecklistWeek((date) => addWeeks(date, -1))} className="rounded-xl border border-rose-200 p-2 text-rose-700 hover:bg-rose-50"><ChevronLeft className="h-4 w-4"/></button><div className="min-w-[180px] text-center"><p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-500">Semaine du</p><p className="font-bold text-slate-800">{format(checklistWeek, "d MMM", { locale: fr })} – {format(addDays(checklistWeek, 6), "d MMM yyyy", { locale: fr })}</p></div><button type="button" aria-label="Semaine suivante" onClick={() => setChecklistWeek((date) => addWeeks(date, 1))} className="rounded-xl border border-rose-200 p-2 text-rose-700 hover:bg-rose-50"><ChevronRight className="h-4 w-4"/></button></div><button type="button" onClick={() => setChecklistWeek(startOfWeek(new Date(), { weekStartsOn: 1 }))} className="rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700">Cette semaine</button></div>
+            <div className="mt-4 space-y-2">{currentChecklist.map((task) => <div key={task.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-100 bg-white px-3 py-2.5"><button type="button" onClick={() => updateWeekTasks((tasks) => tasks.map((item) => item.id === task.id ? { ...item, done: !item.done } : item))} className="flex min-w-0 flex-1 items-center gap-3 text-left">{task.done ? <CheckCircle2 className="h-5 w-5 shrink-0 text-rose-600"/> : <Circle className="h-5 w-5 shrink-0 text-rose-300"/>}<span className={`text-sm ${task.done ? "text-slate-400 line-through" : "text-slate-700"}`}>{task.label}</span></button><button type="button" onClick={() => { setEditingTaskId(task.id); setEditTaskDraft(task.label); }} aria-label={`Modifier ${task.label}`} className="rounded-lg p-2 text-rose-500 hover:bg-rose-50"><Pencil className="h-4 w-4"/></button><button type="button" onClick={() => deleteWeeklyTask(task.id)} aria-label={`Supprimer ${task.label}`} className="rounded-lg p-2 text-rose-500 hover:bg-rose-50"><Trash2 className="h-4 w-4"/></button>{editingTaskId === task.id && <form onSubmit={(event) => saveWeeklyTaskEdit(event, task.id)} className="flex w-full gap-2"><input autoFocus value={editTaskDraft} onChange={(event) => setEditTaskDraft(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-rose-200 px-3 py-2 text-sm"/><button className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white">Enregistrer</button><button type="button" onClick={() => setEditingTaskId(null)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Annuler</button></form>}</div>)}</div>
+            <form onSubmit={addWeeklyTask} className="mt-3 flex gap-2"><input value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Ajouter une tâche à cette semaine…" className="min-w-0 flex-1 rounded-xl border border-rose-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-rose-100"/><button aria-label="Ajouter une tâche" className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700"><Plus className="h-4 w-4"/>Ajouter</button></form>
+          </div>
+          <section className="relative overflow-hidden rounded-3xl border border-red-200 bg-gradient-to-br from-red-50 via-rose-50 to-pink-50 p-5 shadow-sm" aria-label="Coin créatif de la community manager"><div className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-rose-200/50 blur-2xl"/><div className="relative"><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-red-700">♡ Coin créatif de la CM ♡</p><h3 className="mt-1 text-xl font-black text-red-950">Ta dose d’inspiration</h3><p className="mt-1 text-sm text-rose-800">Des petits rappels pour créer, échanger et faire rayonner la communauté.</p><div className="mt-4 grid gap-3 sm:grid-cols-3"><article className="rounded-2xl border border-rose-200 bg-white/90 p-4"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Motivation du jour ✨</p><p className="mt-2 text-sm font-bold leading-relaxed text-red-950">{["Chaque idée peut devenir une belle conversation.", "Ta créativité donne une voix à la communauté.", "Un message sincère peut faire toute la différence.", "Tu fais grandir la communauté, une publication à la fois."][motivationIndex % 4]}</p><button type="button" onClick={() => setMotivationIndex((index) => index + 1)} className="mt-3 text-xs font-bold text-red-700 hover:text-red-900">Une autre motivation ↻</button></article><article className="rounded-2xl border border-rose-200 bg-white/90 p-4"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Astuce CM 💬</p><p className="mt-2 text-sm font-semibold leading-relaxed text-red-950">Pose une question simple à la fin de ta publication pour inviter aux commentaires.</p></article><article className="rounded-2xl border border-rose-200 bg-white/90 p-4"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Mini défi ❤️</p><p className="mt-2 text-sm font-semibold leading-relaxed text-red-950">Aujourd’hui, réponds avec attention aux premiers commentaires de la communauté.</p></article></div></div></section>
         </section>
       ) : activeSection === "archives" ? (
         <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5" aria-label="Archives des publications"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-700">Historique</p><h2 className="mt-1 text-2xl font-black text-slate-900">Archives</h2><p className="mt-1 text-sm text-slate-600">Publications déjà publiées dans ton calendrier.</p></div>{saved.posts.filter((post) => post.status === "Publiée").length ? saved.posts.filter((post) => post.status === "Publiée").map((post) => <article key={post.id} className="rounded-xl border border-slate-100 p-4"><p className="font-bold text-slate-800">{post.title}</p><p className="mt-1 text-xs text-slate-500">{post.platform} · {post.date} · {post.time}</p></article>) : <p className="rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-500">Les publications marquées « Publiée » seront archivées ici.</p>}</section>
