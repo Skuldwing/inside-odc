@@ -307,6 +307,11 @@ export default function Activities({
           participants_manual: a.participants_manual ?? null,
           needs_attention: a.needs_attention === true,
           attention_comment: a.attention_comment || "",
+          attention_le: a.attention_le || null,
+          /* Rouge : signalée par ODC (repère « à corriger ») ou rejetée.
+             La correction du partenaire la remet en orange. */
+          a_corriger: a.needs_attention === true || a.reliability_status === "rejetee",
+          validation_motif: a.validation_motif || null,
           date_fin: a.date_fin ? String(a.date_fin).slice(0, 10) : null,
           report_filename: a.report_filename || null,
           photo_count: a.photo_count ?? 0,
@@ -326,6 +331,10 @@ export default function Activities({
           reliability_score:
             a.reliability_score != null ? Number(a.reliability_score) : null,
           reliability_status: a.reliability_status || null,
+          /* Rejet ou signalement, et correction en attente : la couleur de la
+             carte en dépend. */
+          validation_type: a.validation_type || null,
+          corrigee_le: a.corrigee_le || null,
           status: statusValue,
           statusLabel:
             statusValue === "completed"
@@ -480,8 +489,8 @@ export default function Activities({
         } else if (String(a.device_id || "") !== String(deviceFilter)) return false;
       }
       if (status !== "all" && a.status !== status) return false;
-      if (attentionFilter === "flagged" && !a.needs_attention) return false;
-      if (attentionFilter === "normal" && a.needs_attention) return false;
+      if (attentionFilter === "flagged" && !a.a_corriger) return false;
+      if (attentionFilter === "normal" && a.a_corriger) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
       if (q && !(a.title || "").toLowerCase().includes(q)) return false;
@@ -524,6 +533,13 @@ export default function Activities({
     const minuterie = setTimeout(() => window.scrollTo(0, y), 250);
     return () => clearTimeout(minuterie);
   }, [loading, activities]);
+
+  /* Une activité signalée ou rejetée par ODC — ou corrigée et en attente de
+     la revue — ne se supprime pas côté partenaire : ce serait effacer le
+     commentaire d'ODC avec elle. Il la corrige ; un administrateur peut la
+     supprimer. */
+  const peutSupprimer = (a) =>
+    role === "admin" || !(a.a_corriger || a.corrigee_le);
 
   /* Ouvrir une fiche : la liste retient où l'on en est. */
   const ouvrirFiche = (activity) => {
@@ -1660,7 +1676,7 @@ export default function Activities({
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
                   onEdit={() => openEdit(activity)}
-                  onDelete={() => handleDelete(activity.id)}
+                  onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                 />
               ))}
             </div>
@@ -1729,7 +1745,7 @@ export default function Activities({
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
                   onEdit={() => openEdit(activity)}
-                  onDelete={() => handleDelete(activity.id)}
+                  onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                   onQrCode={() => setQrActivity(activity)}
                   onExport={() => handleExportActivity(activity)}
                   onDownloadReport={() => handlePreviewReport(activity.id)}
@@ -4560,7 +4576,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.needs_attention ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4585,10 +4601,10 @@ function ActivityGridCard({
         {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
         {activity.start_time && activity.end_time && <span className="text-xs font-semibold text-slate-600">🕒 {activity.start_time} – {activity.end_time}</span>}
       </div>
-      {activity.needs_attention && (
+      {activity.a_corriger && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
-          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
-          <span className="max-w-full break-words text-xs font-semibold text-red-900" title={activity.attention_comment || "Commentaire manquant"}><b>Pourquoi :</b> {activity.attention_comment || "Commentaire manquant — ouvre le détail pour le compléter."}</span>
+          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
+          <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
         </div>
       )}
 
@@ -4640,13 +4656,15 @@ function ActivityGridCard({
               >
                 <Pencil className="w-4 h-4" />
               </button>
-              <button
-                className="icon-btn icon-btn-danger"
-                onClick={onDelete}
-                title="Supprimer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {onDelete && (
+                <button
+                  className="icon-btn icon-btn-danger"
+                  onClick={onDelete}
+                  title="Supprimer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -4687,7 +4705,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6 ${activity.needs_attention ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
@@ -4767,10 +4785,10 @@ function ActivityCard({
               {activity.statusLabel}
             </span>
             {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
-            {activity.needs_attention && (
+            {activity.a_corriger && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
-                <span className="badge border-red-300 bg-red-100 text-red-800" title="Cette activité a été marquée comme à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
-                <span className="max-w-full break-words text-xs font-semibold text-red-900" title={activity.attention_comment || "Commentaire manquant"}><b>Pourquoi :</b> {activity.attention_comment || "Commentaire manquant — ouvre le détail pour le compléter."}</span>
+                <span className="badge border-red-300 bg-red-100 text-red-800" title="Signalée ou rejetée par ODC : à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
+                <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
               </div>
             )}
             <span
@@ -4798,6 +4816,8 @@ function ActivityCard({
             {activity.reliability_status && (
               <StatutValidation
                 statut={activity.reliability_status}
+                type={activity.validation_type}
+                corrigeeLe={activity.corrigee_le}
                 score={activity.reliability_score}
                 admin={isAdminCarte}
               />
@@ -4918,13 +4938,15 @@ function ActivityCard({
                 <button className="icon-btn" onClick={onEdit} title="Modifier">
                   <Pencil className="w-4 h-4" />
                 </button>
-                <button
-                  className="icon-btn icon-btn-danger"
-                  onClick={onDelete}
-                  title="Supprimer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {onDelete && (
+                  <button
+                    className="icon-btn icon-btn-danger"
+                    onClick={onDelete}
+                    title="Supprimer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </>
             )}
           </div>

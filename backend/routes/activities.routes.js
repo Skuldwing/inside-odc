@@ -11,6 +11,8 @@ const { getTemplate, renderTemplate, phraseOrganisateur, blocDetails, lienSignal
 const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability, masquerControles } = require("../services/reliability");
 const { validationPrete } = require("../migrations/validationActivites");
+const { journalPret } = require("../migrations/journalActivite");
+const { apresModification, lireJournal, signaler, retirerSignalement } = require("../services/journalActivite");
 const { ensureCoachDevicesSchema, tableAbsente } = require("../migrations/coachDevices");
 const { ensureActivityTasksSchema } = require("../migrations/activityTasks");
 const { ensureActivityAttentionSchema } = require("../migrations/activityAttention");
@@ -25,6 +27,9 @@ const { analyserDoublons } = require("../services/doublonsListe");
 const { generateActivityReport, REPORT_TYPES } = require("../services/activityReport");
 
 const router = express.Router();
+/* Toute modification d'une activité est notée à son journal ; sur une
+   activité rejetée ou signalée, celle du partenaire la remet en attente. */
+router.use("/:id", suivreModifications);
 
 /* Le schéma doit être prêt avant les lectures de liste et de fiche, même si
    un premier appel arrive pendant le démarrage du serveur. */
@@ -131,6 +136,58 @@ function requireWriteAccess(req, res, next) {
   next();
 }
 
+/* Ce qui, sur une activité, compte comme une modification — et donc, sur une
+   activité rejetée ou signalée par ODC, comme une correction. Les tâches de
+   la checklist, l'envoi des attestations ou l'émargement n'en sont pas : ils
+   ne changent rien à ce qui est déclaré. */
+function modificationDe(req, cheminRelatif) {
+  const chemin = String(cheminRelatif || "").replace(/\/+$/, "");
+  const m = req.method;
+  if (m === "POST" && chemin === "/participants") {
+    const b = req.body || {};
+    const nom = [b.prenom, b.nom].filter(Boolean).join(" ");
+    return { resume: "participant ajouté à la liste", details: nom ? { participant: nom } : { participant_id: b.participant_id ?? null } };
+  }
+  if (m === "DELETE" && /^\/participants\/\d+$/.test(chemin)) {
+    return { resume: "participant retiré de la liste", details: { participant_id: Number(chemin.split("/").pop()) } };
+  }
+  if (m === "DELETE" && chemin === "/participants") return { resume: "liste de présences vidée", details: {} };
+  if (m === "POST" && chemin === "/report") {
+    return { resume: "rapport joint", details: { fichier: req.file?.originalname || null } };
+  }
+  if (m === "DELETE" && chemin === "/report") return { resume: "rapport retiré", details: {} };
+  if (m === "POST" && chemin === "/photos") {
+    const n = Array.isArray(req.files) ? req.files.length : 0;
+    return { resume: `${n || "des"} photo${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}`, details: { photos: n } };
+  }
+  if (m === "DELETE" && /^\/photos\/\d+$/.test(chemin)) return { resume: "photo retirée", details: {} };
+  if (m === "PATCH" && chemin === "/form") {
+    return { resume: "formulaire d'inscription lié modifié", details: { form_id: req.body?.form_id ?? null } };
+  }
+  return null;
+}
+
+/* Après une modification réussie, le journal — et la correction, le cas
+   échéant — passent avant la réponse : l'écran qui se recharge aussitôt voit
+   déjà l'activité en orange. */
+function suivreModifications(req, res, next) {
+  if (!/^\d+$/.test(String(req.params.id || "")) || req.method === "GET" || req.method === "PUT") return next();
+  /* Lus maintenant : une fois dans la route, l'adresse redevient complète
+     (« /12/participants ») et ne se compare plus aux chemins ci-dessus. */
+  const activiteId = req.params.id;
+  const chemin = req.path;
+  const envoyer = res.json.bind(res);
+  res.json = (corps) => {
+    const quoi = res.statusCode < 400 ? modificationDe(req, chemin) : null;
+    if (!quoi) return envoyer(corps);
+    apresModification(req, activiteId, quoi)
+      .catch((e) => console.warn("[JOURNAL] modification:", e.message))
+      .finally(() => envoyer(corps));
+    return res;
+  };
+  next();
+}
+
 function isOwner(req, activity) {
   if (req.user.role === "admin") return true;
   if (req.user.partner_id != null && req.user.role !== "coach") {
@@ -153,6 +210,7 @@ async function peutConsulter(req, activite) {
 router.get("/", authMiddleware, async (req, res) => {
   try {
     await validationPrete();
+    await journalPret();
     /* Le role du JWT peut rester ancien jusqu'a son expiration. La liste des
        activites s'appuie donc sur le compte courant en base : un compte
        partenaire est toujours borne a son propre partenaire, meme si son
@@ -167,7 +225,8 @@ router.get("/", authMiddleware, async (req, res) => {
 
     let query = `
       SELECT ${ACTIVITY_COLUMNS},
-             a.validation_origine, a.validation_motif,
+             a.validation_origine, a.validation_motif, a.validation_le,
+             a.validation_type, a.corrigee_le, a.attention_le,
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
@@ -394,7 +453,7 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     }
 
     const existing = await pool.query(
-      "SELECT id, title, activity_date, date_fin, start_time, end_time, location, duration_hours, mode, partner_id, coach_id FROM activities WHERE id = $1",
+      "SELECT id, title, description, activity_date, date_fin, start_time, end_time, location, duration_hours, mode, partner_id, coach_id, device_id, participants_manual FROM activities WHERE id = $1",
       [id]
     );
     if (existing.rows.length === 0) {
@@ -476,11 +535,23 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     if ((before.location || null) !== (updated.location || null)) modifications.lieu = { avant: before.location || null, apres: updated.location || null };
     if ((before.mode || null) !== (updated.mode || null)) modifications.mode = { avant: before.mode, apres: updated.mode };
     if (String(before.duration_hours ?? "") !== String(updated.duration_hours ?? "")) modifications.duree_heures = { avant: before.duration_hours, apres: updated.duration_hours };
+    if ((before.description || null) !== (updated.description || null)) modifications.description = { avant: before.description || null, apres: updated.description || null };
+    if (String(before.device_id ?? "") !== String(updated.device_id ?? "")) modifications.dispositif = { avant: before.device_id ?? null, apres: updated.device_id ?? null };
+    if (String(before.partner_id ?? "") !== String(updated.partner_id ?? "")) modifications.partenaire = { avant: before.partner_id ?? null, apres: updated.partner_id ?? null };
+    if (String(before.participants_manual ?? "") !== String(updated.participants_manual ?? "")) modifications.effectif_estime = { avant: before.participants_manual ?? null, apres: updated.participants_manual ?? null };
     logAudit(req, "UPDATE", "activities", updated.id, updated.title, {
       modifications: Object.keys(modifications).length > 0 ? modifications : undefined,
       date: updated.activity_date,
     });
     await computeAndStoreReliability(updated.id).catch((e) => console.warn("Reliability:", e.message));
+    /* Au journal, avec ce qui a changé. Un enregistrement sans changement
+       n'est pas une correction : il ne remet pas l'activité en attente. */
+    if (Object.keys(modifications).length) {
+      await apresModification(req, updated.id, {
+        resume: "informations de l'activité modifiées",
+        details: { champs: modifications },
+      }).catch((e) => console.warn("[JOURNAL] modification:", e.message));
+    }
     res.json(updated);
   } catch (err) {
     console.error(err);
@@ -680,10 +751,12 @@ router.delete("/tasks/:taskId", authMiddleware, requireWriteAccess, async (req, 
 router.get("/:id", authMiddleware, async (req, res) => {
   try {
     await validationPrete();
+    await journalPret();
     const { id } = req.params;
     const query = `
       SELECT ${ACTIVITY_COLUMNS},
-             a.validation_origine, a.validation_motif,
+             a.validation_origine, a.validation_motif, a.validation_le,
+             a.validation_type, a.corrigee_le, a.attention_le,
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
@@ -966,8 +1039,12 @@ router.patch("/:id/emargement", authMiddleware, requireWriteAccess, async (req, 
 });
 
 /* Marquer une activité à corriger : repère rouge dans la liste, sans changer
-   son statut de réalisation ou sa validation officielle. */
-router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, res) => {
+   son statut de réalisation ou sa validation officielle.
+
+   Réservé aux administrateurs : c'est le signalement d'ODC. Le partenaire ne
+   le pose pas et ne l'enlève pas — sa correction le lève, et remet
+   l'activité en attente de validation (services/journalActivite.js). */
+router.patch("/:id/attention", authMiddleware, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { needs_attention, attention_comment } = req.body;
   if (typeof needs_attention !== "boolean") {
@@ -981,26 +1058,13 @@ router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, r
     return res.status(400).json({ error: "Explique pourquoi l'activité est à corriger avant de la signaler." });
   }
   try {
-    await ensureActivityAttentionSchema();
-    const found = await pool.query(
-      "SELECT id, title, partner_id, coach_id FROM activities WHERE id = $1",
-      [id],
-    );
-    if (!found.rows.length) return res.status(404).json({ error: "Activité introuvable" });
-    if (!isOwner(req, found.rows[0])) return res.status(403).json({ error: "Accès refusé" });
-
-    const updated = await pool.query(
-      `UPDATE activities
-       SET needs_attention = $1,
-           attention_comment = CASE WHEN $1 THEN $2 ELSE NULL END
-       WHERE id = $3
-       RETURNING needs_attention, attention_comment`,
-      [needs_attention, comment, id],
-    );
-    logAudit(req, "UPDATE", "activities", Number(id), found.rows[0].title, {
+    const a = needs_attention ? await signaler(req, id, comment) : await retirerSignalement(req, id);
+    if (!a) return res.status(404).json({ error: "Activité introuvable" });
+    logAudit(req, "UPDATE", "activities", Number(id), a.title, {
       action: needs_attention ? "needs_attention" : "attention_resolved",
+      motif: needs_attention ? comment : undefined,
     });
-    res.json({ success: true, needs_attention: updated.rows[0].needs_attention, attention_comment: updated.rows[0].attention_comment });
+    res.json({ success: true, needs_attention: a.needs_attention, attention_comment: a.attention_comment });
   } catch (err) {
     console.error("[ACTIVITY ATTENTION FLAG]", err);
     res.status(500).json({ error: "Erreur serveur" });
@@ -1625,9 +1689,23 @@ router.get("/:id/report", authMiddleware, async (req, res) => {
    Une déclaration rejetée, une fois corrigée, revient dans la file des
    administrateurs à la demande de son partenaire. Rien d'autre ne change : il
    faudra toujours qu'un administrateur la valide. */
+/* L'historique de l'activité : décisions d'ODC et modifications, avec leur
+   auteur et ce qui a changé. Réservé aux administrateurs. */
+router.get("/:id/journal", authMiddleware, requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Activité invalide" });
+    res.json({ evenements: await lireJournal(id) });
+  } catch (err) {
+    console.error("[JOURNAL ACTIVITE]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
 router.post("/:id/resoumettre", authMiddleware, requireWriteAccess, async (req, res) => {
   try {
     await validationPrete();
+    await journalPret();
     const { id } = req.params;
     const actRes = await pool.query(
       "SELECT id, title, partner_id, coach_id, reliability_status FROM activities WHERE id = $1",
@@ -1639,15 +1717,13 @@ router.post("/:id/resoumettre", authMiddleware, requireWriteAccess, async (req, 
     if (activite.reliability_status !== "rejetee") {
       return res.status(409).json({ error: "Seule une déclaration rejetée peut être renvoyée." });
     }
-    await pool.query(
-      `UPDATE activities
-          SET reliability_status = 'a_verifier', reliability_manual_override = FALSE,
-              validation_origine = 'resoumise', validation_par = NULL, validation_le = NULL
-        WHERE id = $1`,
-      [id]
-    );
-    logAudit(req, "UPDATE", "activities", id, activite.title, { action: "reliability_resoumise" });
-    res.json({ success: true, reliability_status: "a_verifier" });
+    /* Renvoyer sans rien corriger effaçait le rouge et, avec lui, le
+       commentaire d'ODC. Ce n'est plus possible : c'est la correction
+       elle-même — un champ, la liste, le rapport — qui remet l'activité en
+       attente de validation. */
+    return res.status(409).json({
+      error: "Corrigez l'activité : dès votre première correction, elle repasse en attente de validation.",
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur" });
@@ -1812,8 +1888,9 @@ router.delete("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
   try {
     const { id } = req.params;
 
+    await journalPret();
     const existing = await pool.query(
-      "SELECT id, title, activity_date, partner_id, coach_id FROM activities WHERE id = $1",
+      "SELECT id, title, activity_date, partner_id, coach_id, reliability_status, corrigee_le, needs_attention FROM activities WHERE id = $1",
       [id]
     );
     if (existing.rows.length === 0) {
@@ -1822,6 +1899,16 @@ router.delete("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
 
     if (!isOwner(req, existing.rows[0])) {
       return res.status(403).json({ error: "Acces refuse" });
+    }
+
+    /* Supprimer une activité signalée ou rejetée effacerait le commentaire
+       d'ODC avec elle : le partenaire la corrige, il ne la supprime pas. */
+    if (req.user.role !== "admin"
+        && (existing.rows[0].reliability_status === "rejetee" || existing.rows[0].corrigee_le
+            || existing.rows[0].needs_attention)) {
+      return res.status(403).json({
+        error: "Cette activité a été signalée ou rejetée par ODC : corrigez-la plutôt que de la supprimer. Seul un administrateur peut la supprimer.",
+      });
     }
 
     const deletedActivity = existing.rows[0];

@@ -57,6 +57,7 @@ const { ensureActivityScheduleSchema } = require("./migrations/activitySchedule"
 const { ensureGenreSource } = require("./migrations/genreSource");
 const { ensureGoto27Acces } = require("./migrations/goto27Acces");
 const { validationPrete } = require("./migrations/validationActivites");
+const { journalPret } = require("./migrations/journalActivite");
 const { contreVerificationPrete } = require("./migrations/contreVerification");
 const { rattachementCoachPret } = require("./migrations/rattachementCoach");
 const modelesAttestationRoutes = require("./routes/modelesAttestation.routes");
@@ -1024,6 +1025,17 @@ pool.query(`
     console.log("Migration OK: participants.genre_source");
   } catch (e) {
     console.error("Migration participants.genre_source ECHOUEE :", e.message);
+  }
+})();
+
+/* ── Journal des activités : décisions d'ODC et modifications ──
+   Voir migrations/journalActivite.js. */
+(async () => {
+  try {
+    await journalPret();
+    console.log("Migration OK: journal des activités");
+  } catch (e) {
+    console.error("Migration journal des activités ECHOUEE :", e.message);
   }
 })();
 

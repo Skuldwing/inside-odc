@@ -184,11 +184,20 @@ const CHAMPS_ADMIN = [
   "duplicate_of", "validation_origine", "validation_par", "validation_le",
   "validation_effectif",
 ];
+/* Le commentaire d'ODC reste visible du partenaire tant qu'il a un sens :
+   l'activité est rejetée ou signalée, ou il l'a corrigée et elle attend la
+   revue. Il ne peut pas le faire disparaître — seule une décision d'ODC
+   (validation, annulation) le retire de sa fiche. */
 function masquerControles(activite, req) {
   if (!activite || req?.user?.role === "admin") return activite;
   const copie = { ...activite };
+  const commentaireVisible = copie.reliability_status === "rejetee" || Boolean(copie.corrigee_le);
+  if (commentaireVisible && copie.validation_motif) copie.commentaire_odc_le = copie.validation_le || null;
   for (const champ of CHAMPS_ADMIN) delete copie[champ];
-  if (copie.reliability_status !== "rejetee") delete copie.validation_motif;
+  if (!commentaireVisible) {
+    delete copie.validation_motif;
+    delete copie.validation_type;
+  }
   return copie;
 }
 
