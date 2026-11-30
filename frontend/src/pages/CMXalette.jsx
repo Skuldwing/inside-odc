@@ -104,6 +104,34 @@ const DEMO_METRICS = [
   { key: "mentions", label: "Mentions", color: "#0ea5e9" },
   { key: "likes", label: "Likes", color: "#ec4899" },
 ];
+const DEMO_MONTHLY_OBJECTIVES = [
+  { name: "Instagram", objectives: [{ label: "Publications", current: 12, target: 16 }, { label: "Nouveaux abonnés", current: 680, target: 800 }, { label: "Impressions", current: 84200, target: 80000 }] },
+  { name: "Facebook", objectives: [{ label: "Publications", current: 13, target: 16 }, { label: "Nouveaux abonnés", current: 250, target: 600 }, { label: "Impressions", current: 42100, target: 50000 }] },
+  { name: "LinkedIn", objectives: [{ label: "Publications", current: 8, target: 8 }, { label: "Nouveaux abonnés", current: 170, target: 300 }, { label: "Impressions", current: 18600, target: 20000 }] },
+  { name: "TikTok", objectives: [{ label: "Publications", current: 11, target: 12 }, { label: "Nouveaux abonnés", current: 620, target: 500 }, { label: "Vues", current: 91400, target: 70000 }] },
+  { name: "YouTube", objectives: [{ label: "Publications", current: 4, target: 4 }, { label: "Nouveaux abonnés", current: 120, target: 150 }, { label: "Vues", current: 26900, target: 30000 }] },
+];
+
+function ProgressionObjectif({ label, current, target }) {
+  const percent = target > 0 ? Math.round((current / target) * 100) : 0;
+  const atteint = percent >= 100;
+  const enCours = percent >= 50 && !atteint;
+  const state = atteint
+    ? { label: "Objectif atteint", color: "text-emerald-700", bar: "bg-emerald-500", pill: "bg-emerald-50" }
+    : enCours
+      ? { label: "En cours", color: "text-amber-700", bar: "bg-amber-400", pill: "bg-amber-50" }
+      : { label: "Non atteint", color: "text-red-700", bar: "bg-red-500", pill: "bg-red-50" };
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-slate-600">{label}</span>
+        <span className="font-bold text-slate-800">{Number(current).toLocaleString("fr-FR")} / {Number(target).toLocaleString("fr-FR")}</span>
+      </div>
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full transition-all ${state.bar}`} style={{ width: `${Math.min(percent, 100)}%` }} /></div>
+      <div className="mt-1 flex items-center justify-between gap-2"><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${state.color} ${state.pill}`}>{state.label}</span><span className="text-[10px] font-semibold text-slate-400">{percent}%</span></div>
+    </div>
+  );
+}
 
 const emptyNetwork = (name = "") => ({
   id: "",
@@ -583,6 +611,23 @@ export default function CMXalette() {
               </button>
             ))}
           </div>
+          <section className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5" aria-label="Objectifs mensuels d’exemple">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Objectifs mensuels</p><h3 className="mt-1 text-lg font-extrabold text-slate-900">Progression par réseau</h3><p className="mt-1 text-sm text-slate-500">Des exemples pour montrer le suivi de tes objectifs.</p></div>
+              <span className="w-fit rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-700">Mois fictif · exemple</span>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {DEMO_MONTHLY_OBJECTIVES.map((network) => (
+                <article key={network.name} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h4 className="font-extrabold text-slate-900">{network.name}</h4>
+                  <div className="mt-4 space-y-4">
+                    {network.objectives.map((objective) => <ProgressionObjectif key={objective.label} {...objective} />)}
+                  </div>
+                </article>
+              ))}
+            </div>
+            <p className="text-xs text-slate-400">Les chiffres et les objectifs sont fictifs. Les vrais objectifs seront configurables lorsque nous ajouterons tes données.</p>
+          </section>
           <p className="text-xs text-slate-500">Aucune de ces valeurs n’est liée à un vrai compte. Elles seront remplacées par des données autorisées lorsque la connexion des réseaux sera configurée.</p>
         </section>
       )}
