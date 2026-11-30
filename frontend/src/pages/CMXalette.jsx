@@ -79,26 +79,27 @@ const DEMO_MONTHS = ["Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov."];
 const DEMO_NETWORK_STATS = [
   {
     name: "Instagram", color: "#d9468f", followers: 12480, impressions: 84200, mentions: 38, likes: 2940, engagementRate: 4.8,
-    trend: { followers: [10200, 10550, 10900, 11300, 11800, 12480], impressions: [52000, 59000, 62000, 70000, 76500, 84200], mentions: [22, 25, 29, 31, 34, 38], likes: [1900, 2100, 2230, 2500, 2700, 2940] },
+    trend: { publications: [10, 12, 11, 14, 13, 12], followers: [10200, 10550, 10900, 11300, 11800, 12480], impressions: [52000, 59000, 62000, 70000, 76500, 84200], mentions: [22, 25, 29, 31, 34, 38], likes: [1900, 2100, 2230, 2500, 2700, 2940] },
   },
   {
     name: "Facebook", color: "#1877f2", followers: 7860, impressions: 42100, mentions: 24, likes: 1420, engagementRate: 3.2,
-    trend: { followers: [7100, 7200, 7300, 7450, 7600, 7860], impressions: [28000, 30000, 33000, 35500, 39000, 42100], mentions: [14, 16, 17, 20, 21, 24], likes: [980, 1050, 1130, 1220, 1310, 1420] },
+    trend: { publications: [11, 12, 14, 12, 15, 13], followers: [7100, 7200, 7300, 7450, 7600, 7860], impressions: [28000, 30000, 33000, 35500, 39000, 42100], mentions: [14, 16, 17, 20, 21, 24], likes: [980, 1050, 1130, 1220, 1310, 1420] },
   },
   {
     name: "LinkedIn", color: "#0a66c2", followers: 3220, impressions: 18600, mentions: 12, likes: 780, engagementRate: 5.1,
-    trend: { followers: [2600, 2700, 2820, 2930, 3050, 3220], impressions: [9800, 11200, 12500, 14100, 16200, 18600], mentions: [5, 6, 8, 9, 10, 12], likes: [390, 460, 520, 600, 690, 780] },
+    trend: { publications: [6, 7, 7, 9, 8, 8], followers: [2600, 2700, 2820, 2930, 3050, 3220], impressions: [9800, 11200, 12500, 14100, 16200, 18600], mentions: [5, 6, 8, 9, 10, 12], likes: [390, 460, 520, 600, 690, 780] },
   },
   {
     name: "TikTok", color: "#161616", followers: 5430, impressions: 91400, mentions: 65, likes: 5900, engagementRate: 7.4,
-    trend: { followers: [3200, 3550, 3900, 4320, 4810, 5430], impressions: [42000, 51000, 60500, 70000, 81000, 91400], mentions: [28, 34, 41, 49, 57, 65], likes: [2700, 3200, 3900, 4550, 5200, 5900] },
+    trend: { publications: [8, 9, 10, 11, 12, 11], followers: [3200, 3550, 3900, 4320, 4810, 5430], impressions: [42000, 51000, 60500, 70000, 81000, 91400], mentions: [28, 34, 41, 49, 57, 65], likes: [2700, 3200, 3900, 4550, 5200, 5900] },
   },
   {
     name: "YouTube", color: "#dc2626", followers: 1280, impressions: 26900, mentions: 8, likes: 620, engagementRate: 4.2,
-    trend: { followers: [920, 970, 1030, 1080, 1160, 1280], impressions: [14000, 16200, 17900, 20500, 23800, 26900], mentions: [3, 4, 4, 5, 7, 8], likes: [310, 360, 410, 470, 540, 620] },
+    trend: { publications: [3, 3, 4, 4, 5, 4], followers: [920, 970, 1030, 1080, 1160, 1280], impressions: [14000, 16200, 17900, 20500, 23800, 26900], mentions: [3, 4, 4, 5, 7, 8], likes: [310, 360, 410, 470, 540, 620] },
   },
 ];
 const DEMO_METRICS = [
+  { key: "publications", label: "Publications", color: "#f97316" },
   { key: "followers", label: "Abonnés", color: "#f97316" },
   { key: "impressions", label: "Impressions / vues", color: "#8b5cf6" },
   { key: "mentions", label: "Mentions", color: "#0ea5e9" },
@@ -239,11 +240,12 @@ export default function CMXalette() {
     value: selectedDemoNetwork.trend[demoMetricKey][index],
   }));
   const demoTotals = DEMO_NETWORK_STATS.reduce((total, item) => ({
+    publications: total.publications + item.trend.publications[item.trend.publications.length - 1],
     followers: total.followers + item.followers,
     impressions: total.impressions + item.impressions,
     mentions: total.mentions + item.mentions,
     likes: total.likes + item.likes,
-  }), { followers: 0, impressions: 0, mentions: 0, likes: 0 });
+  }), { publications: 0, followers: 0, impressions: 0, mentions: 0, likes: 0 });
 
   const toggleTask = (id) => setSaved((current) => ({
     ...current,
@@ -640,8 +642,9 @@ export default function CMXalette() {
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"><Sparkles className="h-3.5 w-3.5" />Données fictives · exemple seulement</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
             {[
+              { label: "Publications / mois", value: demoTotals.publications, icon: FileText, color: "text-orange-600", bg: "bg-orange-50" },
               { label: "Abonnés", value: demoTotals.followers, icon: UsersRound, color: "text-orange-600", bg: "bg-orange-50" },
               { label: "Impressions / vues", value: demoTotals.impressions, icon: Eye, color: "text-violet-600", bg: "bg-violet-50" },
               { label: "Mentions", value: demoTotals.mentions, icon: MessageCircle, color: "text-sky-600", bg: "bg-sky-50" },
