@@ -306,6 +306,7 @@ export default function Activities({
           personnes_distinctes: a.personnes_distinctes ?? null,
           participants_manual: a.participants_manual ?? null,
           needs_attention: a.needs_attention === true,
+          attention_comment: a.attention_comment || "",
           date_fin: a.date_fin ? String(a.date_fin).slice(0, 10) : null,
           report_filename: a.report_filename || null,
           photo_count: a.photo_count ?? 0,
