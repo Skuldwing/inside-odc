@@ -101,6 +101,7 @@ export default function Activities({
 
   const [search, setSearch] = useState(memoire?.search ?? "");
   const [status, setStatus] = useState(memoire?.status ?? "all");
+  const [attentionFilter, setAttentionFilter] = useState(memoire?.attentionFilter ?? "all");
   /* Un partenaire voit aussi ce qu'ont réalisé ses coachs : « toutes »,
      « direct » (les siennes) ou « coachs ». */
   const [realisePar, setRealisePar] = useState(memoire?.realisePar ?? "toutes");
@@ -298,6 +299,7 @@ export default function Activities({
              porter les deux sens. */
           personnes_distinctes: a.personnes_distinctes ?? null,
           participants_manual: a.participants_manual ?? null,
+          needs_attention: a.needs_attention === true,
           date_fin: a.date_fin ? String(a.date_fin).slice(0, 10) : null,
           report_filename: a.report_filename || null,
           photo_count: a.photo_count ?? 0,
@@ -471,12 +473,14 @@ export default function Activities({
         } else if (String(a.device_id || "") !== String(deviceFilter)) return false;
       }
       if (status !== "all" && a.status !== status) return false;
+      if (attentionFilter === "flagged" && !a.needs_attention) return false;
+      if (attentionFilter === "normal" && a.needs_attention) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
       if (q && !(a.title || "").toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [activities, role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, realisePar]);
+  }, [activities, role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, attentionFilter, search, realisePar]);
   const nbParCoachs = useMemo(() => activities.filter((a) => a.par_un_coach).length, [activities]);
   const totalPages = Math.ceil(filteredActivities.length / ITEMS_PER_PAGE);
   const sectionPageActivities = filteredActivities.slice(
@@ -488,7 +492,7 @@ export default function Activities({
      (après une modification, une suppression) : on reste sur la page où l'on
      est, tant qu'elle existe — revenir en page 1 après avoir corrigé une
      activité de la page 3 obligeait à tout refaire. */
-  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, viewMode, realisePar].join("|");
+  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, attentionFilter, search, viewMode, realisePar].join("|");
   const derniereCleFiltres = useRef(cleFiltres);
   useEffect(() => {
     if (derniereCleFiltres.current === cleFiltres) return;
@@ -517,7 +521,7 @@ export default function Activities({
   /* Ouvrir une fiche : la liste retient où l'on en est. */
   const ouvrirFiche = (activity) => {
     memoriser(MEMOIRE_LISTE, {
-      page: currentPage, viewMode, search, status, partnerFilter, deviceFilter,
+      page: currentPage, viewMode, search, status, attentionFilter, partnerFilter, deviceFilter,
       coachFilter, anneeFilter, realisePar, filtersOpen,
       calendarDate: calendarDate.toISOString(),
       scrollY: window.scrollY,
@@ -1286,6 +1290,14 @@ export default function Activities({
       clear: () => setStatus("all"),
     });
   }
+  if (attentionFilter !== "all") {
+    activeFilterChips.push({
+      key: "attention",
+      label: "Repérage",
+      value: attentionFilter === "flagged" ? "À corriger" : "Normales",
+      clear: () => setAttentionFilter("all"),
+    });
+  }
   const activeFilterCount = activeFilterChips.length;
 
   const resetFilters = () => {
@@ -1294,6 +1306,7 @@ export default function Activities({
     setDeviceFilter("");
     setAnneeFilter("");
     setStatus("all");
+    setAttentionFilter("all");
   };
   return (
     <div className="space-y-6">
@@ -1427,7 +1440,7 @@ export default function Activities({
 
         <div
           hidden={!filtersOpen}
-          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"}`}
+          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-3 xl:grid-cols-6" : "md:grid-cols-4"}`}
         >
           {role === "admin" ? (
             <select
@@ -1508,6 +1521,17 @@ export default function Activities({
             <option value="planned">Planifiée</option>
             <option value="ongoing">En cours</option>
             <option value="completed">Terminée</option>
+          </select>
+
+          <select
+            className="select"
+            value={attentionFilter}
+            onChange={(e) => setAttentionFilter(e.target.value)}
+            aria-label="Repérage des activités à corriger"
+          >
+            <option value="all">Toutes les couleurs</option>
+            <option value="flagged">À corriger (rouge)</option>
+            <option value="normal">Normales (blanc)</option>
           </select>
         </div>
       </section>
@@ -4492,7 +4516,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className="activity-card flex h-full flex-col gap-2 p-3 pl-4">
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.needs_attention ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4513,6 +4537,7 @@ function ActivityGridCard({
           ? `Formateur : ${activity.coach_name}`
           : `${activity.partner} · ${activity.device}`}
       </p>
+      {activity.needs_attention && <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>}
 
       {activity.description && (
         <p
@@ -4609,7 +4634,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.needs_attention ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
@@ -4687,6 +4712,11 @@ function ActivityCard({
             >
               {activity.statusLabel}
             </span>
+            {activity.needs_attention && (
+              <span className="badge border-red-300 bg-red-100 text-red-800" title="Cette activité a été marquée comme à corriger">
+                <AlertTriangle className="mr-1 inline h-3 w-3" /> À corriger
+              </span>
+            )}
             <span
               className={`badge ${
                 activity.report_filename

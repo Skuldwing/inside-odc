@@ -13,6 +13,7 @@ const { computeAndStoreReliability, masquerControles } = require("../services/re
 const { validationPrete } = require("../migrations/validationActivites");
 const { ensureCoachDevicesSchema, tableAbsente } = require("../migrations/coachDevices");
 const { ensureActivityTasksSchema } = require("../migrations/activityTasks");
+const { ensureActivityAttentionSchema } = require("../migrations/activityAttention");
 const { ensureAttestationsEnvoyees } = require("../migrations/attestationsEnvoyees");
 const { ensureEmargementPartenaire } = require("../migrations/emargementPartenaire");
 const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
@@ -23,6 +24,17 @@ const { analyserDoublons } = require("../services/doublonsListe");
 const { generateActivityReport, REPORT_TYPES } = require("../services/activityReport");
 
 const router = express.Router();
+
+/* Le schéma doit être prêt avant les lectures de liste et de fiche, même si
+   un premier appel arrive pendant le démarrage du serveur. */
+router.use((req, res, next) => {
+  ensureActivityAttentionSchema()
+    .then(() => next())
+    .catch((err) => {
+      console.error("[ACTIVITY ATTENTION SCHEMA]", err);
+      res.status(500).json({ error: "Le suivi des activités est indisponible." });
+    });
+});
 
 const reportUpload = multer({
   storage: multer.memoryStorage(),
@@ -54,7 +66,8 @@ const ACTIVITY_RETURNING = `
   device_id, partner_id, created_by, created_at, participants_manual,
   date_fin, coach_id, report_filename, mode, reliability_score,
   reliability_status, reliability_details, reliability_manual_override,
-  duplicate_of, form_id, emargement_ferme_manuellement, list_export_name
+  duplicate_of, form_id, emargement_ferme_manuellement, list_export_name,
+  needs_attention
 `;
 
 const ACTIVITY_COLUMNS = `
@@ -63,6 +76,7 @@ const ACTIVITY_COLUMNS = `
   a.date_fin, a.coach_id, a.report_filename, a.mode, a.reliability_score,
   a.reliability_status, a.reliability_details, a.reliability_manual_override,
   a.duplicate_of, a.form_id, a.emargement_ferme_manuellement, a.list_export_name,
+  a.needs_attention,
   /* La liste est-elle entree telle qu'elle a ete ecrite, et quelqu'un
      l'a-t-il regardee depuis ? Un effectif sous reserve doit se voir des la
      liste des activites : sinon il finit dans un rapport comme s'il etait
@@ -926,6 +940,37 @@ router.patch("/:id/emargement", authMiddleware, requireWriteAccess, async (req, 
     res.json({ success: true, emargement_ferme_manuellement: updated.rows[0].emargement_ferme_manuellement });
   } catch (err) {
     console.error("[TOGGLE EMARGEMENT]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Marquer une activité à corriger : repère rouge dans la liste, sans changer
+   son statut de réalisation ou sa validation officielle. */
+router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, res) => {
+  const { id } = req.params;
+  const { needs_attention } = req.body;
+  if (typeof needs_attention !== "boolean") {
+    return res.status(400).json({ error: "Le repère doit être activé ou retiré." });
+  }
+  try {
+    await ensureActivityAttentionSchema();
+    const found = await pool.query(
+      "SELECT id, title, partner_id, coach_id FROM activities WHERE id = $1",
+      [id],
+    );
+    if (!found.rows.length) return res.status(404).json({ error: "Activité introuvable" });
+    if (!isOwner(req, found.rows[0])) return res.status(403).json({ error: "Accès refusé" });
+
+    const updated = await pool.query(
+      "UPDATE activities SET needs_attention = $1 WHERE id = $2 RETURNING needs_attention",
+      [needs_attention, id],
+    );
+    logAudit(req, "UPDATE", "activities", Number(id), found.rows[0].title, {
+      action: needs_attention ? "needs_attention" : "attention_resolved",
+    });
+    res.json({ success: true, needs_attention: updated.rows[0].needs_attention });
+  } catch (err) {
+    console.error("[ACTIVITY ATTENTION FLAG]", err);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });

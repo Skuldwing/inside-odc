@@ -275,6 +275,7 @@ export default function ActivityDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [savingAttention, setSavingAttention] = useState(false);
   const [activeTab, setActiveTab] = useState("presences"); // 'presences' | 'formulaire' | 'infos'
 
   // Search & filter in presence table
@@ -919,6 +920,24 @@ export default function ActivityDetail() {
     });
   }, [data?.participants, searchTerm, genreFilter, attestationFilter]);
 
+  const basculerRepereCorrection = async () => {
+    if (!data?.activity || savingAttention) return;
+    const next = data.activity.needs_attention !== true;
+    setSavingAttention(true);
+    try {
+      const response = await api.patch(`/activities/${id}/attention`, { needs_attention: next });
+      setData((current) => current ? {
+        ...current,
+        activity: { ...current.activity, needs_attention: response.data.needs_attention },
+      } : current);
+      toast.success(next ? "Activité marquée en rouge : à corriger." : "Repère retiré : l’activité revient à la couleur normale.");
+    } catch (err) {
+      toast.error(err?.response?.data?.error || "Impossible de modifier le repère de l’activité.");
+    } finally {
+      setSavingAttention(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
@@ -1046,7 +1065,7 @@ export default function ActivityDetail() {
       </div>
 
       {/* Hero Header Card */}
-      <section className="surface-glass p-4 md:p-5 rounded-2xl relative overflow-hidden border border-slate-200/80 shadow-md">
+      <section className={`surface-glass p-4 md:p-5 rounded-2xl relative overflow-hidden border shadow-md ${activity.needs_attention ? "border-red-300 bg-red-50/90" : "border-slate-200/80"}`}>
         {/* Accent décoratif orange : un cercle dégradé subtil en arrière-plan
             qui rappelle l'identité Sonatel/ODC sans surcharger la lecture. */}
         <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-orange-100/50 to-transparent rounded-full -translate-y-1/3 translate-x-1/3 pointer-events-none" />
@@ -1083,6 +1102,19 @@ export default function ActivityDetail() {
             <h1 className="text-2xl lg:text-3xl font-bold tracking-tight text-orange-700 leading-tight">
               {activity.title}
             </h1>
+
+            {!enLecture && (
+              <button
+                type="button"
+                onClick={basculerRepereCorrection}
+                disabled={savingAttention}
+                aria-pressed={activity.needs_attention === true}
+                className={`mt-2 inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition disabled:opacity-60 ${activity.needs_attention ? "border-red-700 bg-red-600 text-white hover:bg-red-700" : "border-red-300 bg-white text-red-700 hover:bg-red-50"}`}
+              >
+                {activity.needs_attention ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                {savingAttention ? "Enregistrement…" : activity.needs_attention ? "Tout est corrigé — retirer le rouge" : "Signaler un manquement — marquer en rouge"}
+              </button>
+            )}
 
             {activity.lecture_seule && (
               <p className="rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800">

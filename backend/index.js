@@ -51,6 +51,7 @@ const { ensureEspaceBeneficiaire } = require("./migrations/espaceBeneficiaire");
 const { ensureAudience, entretenirAudience } = require("./migrations/audience");
 const { ensureActivityDetailAndProfileSchema } = require("./migrations/activityDetailAndProfile");
 const { ensureActivityTasksSchema } = require("./migrations/activityTasks");
+const { ensureActivityAttentionSchema } = require("./migrations/activityAttention");
 const { ensureGenreSource } = require("./migrations/genreSource");
 const { ensureGoto27Acces } = require("./migrations/goto27Acces");
 const { validationPrete } = require("./migrations/validationActivites");
@@ -989,6 +990,16 @@ pool.query(`
     console.log("Migration OK: checklist des activites (activity_tasks)");
   } catch (e) {
     console.error("Migration checklist des activites ECHOUEE :", e.message);
+  }
+})();
+
+/* Repérage manuel des activités à corriger, visible dans la liste et la fiche. */
+(async () => {
+  try {
+    await ensureActivityAttentionSchema();
+    console.log("Migration OK: repérage des activités à corriger");
+  } catch (e) {
+    console.error("Migration repérage des activités ECHOUEE :", e.message);
   }
 })();
 
