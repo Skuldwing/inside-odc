@@ -21,8 +21,12 @@ import {
   ChevronRight,
   Circle,
   Clock3,
+  ExternalLink,
+  Instagram,
+  Linkedin,
   Plus,
   Sparkles,
+  UsersRound,
   X,
 } from "lucide-react";
 
@@ -52,6 +56,17 @@ const STARTER_TASKS = [
   "Programmer les publications validées",
   "Relever les résultats de la semaine",
 ];
+const DEFAULT_NETWORKS = ["Instagram", "Facebook", "LinkedIn", "TikTok", "YouTube"];
+
+const emptyNetwork = (name = "") => ({
+  id: "",
+  name,
+  accountName: "",
+  link: "",
+  followers: "",
+  engagementRate: "",
+  commitments: "",
+});
 
 function readSaved() {
   try {
@@ -61,11 +76,15 @@ function readSaved() {
       tasks: Array.isArray(saved?.tasks)
         ? saved.tasks
         : STARTER_TASKS.map((label, index) => ({ id: `starter-${index}`, label, done: false })),
+      networks: Array.isArray(saved?.networks)
+        ? saved.networks
+        : DEFAULT_NETWORKS.map((name, index) => ({ ...emptyNetwork(name), id: `network-${index}` })),
     };
   } catch {
     return {
       posts: [],
       tasks: STARTER_TASKS.map((label, index) => ({ id: `starter-${index}`, label, done: false })),
+      networks: DEFAULT_NETWORKS.map((name, index) => ({ ...emptyNetwork(name), id: `network-${index}` })),
     };
   }
 }
@@ -76,6 +95,9 @@ export default function CMXalette() {
   const [saved, setSaved] = useState(readSaved);
   const [weekDate, setWeekDate] = useState(() => new Date());
   const [modalOpen, setModalOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState("calendar");
+  const [networkModalOpen, setNetworkModalOpen] = useState(false);
+  const [networkDraft, setNetworkDraft] = useState(emptyNetwork());
   const [taskDraft, setTaskDraft] = useState("");
   const [draft, setDraft] = useState(() => ({
     title: "",
@@ -136,6 +158,28 @@ export default function CMXalette() {
     posts: current.posts.filter((post) => post.id !== postId),
   }));
 
+  const editNetwork = (network) => {
+    setNetworkDraft({ ...emptyNetwork(), ...network });
+    setNetworkModalOpen(true);
+  };
+
+  const saveNetwork = (event) => {
+    event.preventDefault();
+    const name = networkDraft.name.trim();
+    if (!name) return;
+    setSaved((current) => {
+      const existing = current.networks.some((network) => network.id === networkDraft.id);
+      const network = { ...networkDraft, name, id: networkDraft.id || crypto.randomUUID() };
+      return {
+        ...current,
+        networks: existing
+          ? current.networks.map((item) => item.id === network.id ? network : item)
+          : [...current.networks, network],
+      };
+    });
+    setNetworkModalOpen(false);
+  };
+
   const openNewPost = (date = weekDate) => {
     setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
     setModalOpen(true);
@@ -163,6 +207,12 @@ export default function CMXalette() {
         <div className="pointer-events-none absolute -bottom-12 right-28 h-36 w-36 rounded-full bg-orange-200/50 blur-2xl" />
       </header>
 
+      <nav className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm" aria-label="Sections Xalette Space">
+        <button type="button" onClick={() => setActiveSection("calendar")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "calendar" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><CalendarDays className="mr-2 inline h-4 w-4" />Calendrier éditorial</button>
+        <button type="button" onClick={() => setActiveSection("networks")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "networks" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><UsersRound className="mr-2 inline h-4 w-4" />Mes réseaux</button>
+      </nav>
+
+      {activeSection === "calendar" ? <>
       <section className="overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] shadow-sm" aria-label="Calendrier éditorial hebdomadaire">
         <div className="flex flex-col gap-4 border-b border-orange-100 px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -272,6 +322,43 @@ export default function CMXalette() {
       </section>
 
       <div className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" /> Tes publications et ta checklist sont enregistrées dans ce navigateur pour cette première étape.</div>
+      </> : (
+        <section className="space-y-4" aria-label="Informations des réseaux sociaux">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-orange-100 bg-gradient-to-r from-orange-50 to-rose-50 p-5 sm:p-6">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-700">Espace de suivi</p>
+              <h2 className="mt-1 text-2xl font-black text-slate-900">Mes réseaux</h2>
+              <p className="mt-1 max-w-2xl text-sm text-slate-600">Rassemble ici les informations utiles, les taux connus et les engagements de chaque compte.</p>
+            </div>
+            <button type="button" onClick={() => editNetwork(emptyNetwork())} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-orange-700"><Plus className="h-4 w-4" />Ajouter un réseau</button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {saved.networks.map((network) => (
+              <article key={network.id} className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-4">
+                  <div className="flex items-center gap-3">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${PLATFORM_COLORS[network.name] || PLATFORM_COLORS.Autre}`}>
+                      {network.name === "Instagram" ? <Instagram className="h-5 w-5" /> : network.name === "LinkedIn" ? <Linkedin className="h-5 w-5" /> : <UsersRound className="h-5 w-5" />}
+                    </span>
+                    <div><h3 className="font-extrabold text-slate-900">{network.name}</h3><p className="text-xs text-slate-500">{network.accountName || "Compte à renseigner"}</p></div>
+                  </div>
+                  <button type="button" onClick={() => editNetwork(network)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-orange-300 hover:text-orange-700">Modifier</button>
+                </div>
+                <div className="grid grid-cols-2 gap-3 p-4">
+                  <div className="rounded-2xl bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Abonnés</p><p className="mt-1 text-xl font-black text-slate-900">{network.followers ? Number(network.followers).toLocaleString("fr-FR") : "—"}</p></div>
+                  <div className="rounded-2xl bg-orange-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-orange-700">Taux d’engagement</p><p className="mt-1 text-xl font-black text-slate-900">{network.engagementRate ? `${network.engagementRate}%` : "—"}</p></div>
+                </div>
+                <div className="space-y-3 px-4 pb-4">
+                  {network.link ? <a href={network.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-700 hover:underline"><ExternalLink className="h-3.5 w-3.5" />Ouvrir le profil</a> : <p className="text-xs text-slate-400">Lien du profil à ajouter</p>}
+                  <div className="rounded-2xl border border-slate-100 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Engagements et notes</p><p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{network.commitments || "Ajoute ici les engagements ou informations à suivre."}</p></div>
+                </div>
+              </article>
+            ))}
+          </div>
+          <p className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" />Ces chiffres sont saisis manuellement pour le moment. La connexion automatique sera une étape à part.</p>
+        </section>
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false); }}>
@@ -292,6 +379,22 @@ export default function CMXalette() {
               </div>
               <label className="block text-sm font-semibold text-slate-700">Statut<select value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>
               <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Ajouter au calendrier</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {networkModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setNetworkModalOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="network-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Fiche réseau</p><h2 id="network-title" className="mt-1 text-xl font-black text-slate-900">{networkDraft.id ? "Modifier le réseau" : "Ajouter un réseau"}</h2></div><button type="button" onClick={() => setNetworkModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
+            <form onSubmit={saveNetwork} className="mt-5 space-y-3.5">
+              <label className="block text-sm font-semibold text-slate-700">Nom du réseau<input required list="xalette-network-names" value={networkDraft.name} onChange={(event) => setNetworkDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Instagram, Facebook…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /><datalist id="xalette-network-names">{DEFAULT_NETWORKS.map((name) => <option key={name} value={name} />)}</datalist></label>
+              <label className="block text-sm font-semibold text-slate-700">Nom du compte<input value={networkDraft.accountName} onChange={(event) => setNetworkDraft((current) => ({ ...current, accountName: event.target.value }))} placeholder="Ex. ODC Sénégal" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+              <label className="block text-sm font-semibold text-slate-700">Lien du profil<input type="url" value={networkDraft.link} onChange={(event) => setNetworkDraft((current) => ({ ...current, link: event.target.value }))} placeholder="https://…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+              <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold text-slate-700">Nombre d’abonnés<input type="number" min="0" value={networkDraft.followers} onChange={(event) => setNetworkDraft((current) => ({ ...current, followers: event.target.value }))} placeholder="0" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label><label className="text-sm font-semibold text-slate-700">Taux d’engagement (%)<input type="number" min="0" max="100" step="0.01" value={networkDraft.engagementRate} onChange={(event) => setNetworkDraft((current) => ({ ...current, engagementRate: event.target.value }))} placeholder="0,00" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label></div>
+              <label className="block text-sm font-semibold text-slate-700">Engagements et notes<textarea rows="3" value={networkDraft.commitments} onChange={(event) => setNetworkDraft((current) => ({ ...current, commitments: event.target.value }))} placeholder="Ex. 3 publications par semaine, répondre aux commentaires…" className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setNetworkModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Enregistrer le réseau</button></div>
             </form>
           </section>
         </div>
