@@ -30,6 +30,7 @@ const { router: emailTemplatesRoutes } = require("./routes/emailTemplates.routes
 const auditRoutes = require("./routes/audit.routes");
 const reliabilityRoutes = require("./routes/reliability.routes");
 const mbootayRoutes = require("./routes/mbootay.routes");
+const xaletteRoutes = require("./routes/xalette.routes");
 const goto27Routes = require("./routes/goto27.routes");
 const profileRoutes = require("./routes/profile.routes");
 const searchRoutes = require("./routes/search.routes");
@@ -222,6 +223,7 @@ app.use("/reliability", reliabilityRoutes);
 app.use("/controle", controleRoutes);
 app.use("/verification", verificationRoutes);
 app.use("/mbootay", mbootayRoutes);
+app.use("/xalette", xaletteRoutes);
 app.use("/goto27", goto27Routes);
 app.use("/profile", profileRoutes);
 app.use("/search", searchRoutes);

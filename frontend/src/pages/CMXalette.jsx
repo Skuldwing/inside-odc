@@ -22,13 +22,18 @@ import {
   Circle,
   Clock3,
   ExternalLink,
+  FileText,
   Instagram,
   Linkedin,
+  Download,
+  Loader2,
   Plus,
   Sparkles,
+  Upload,
   UsersRound,
   X,
 } from "lucide-react";
+import api from "../api";
 
 const STORAGE_KEY = "inside-odc:xalette-editorial-v1";
 const PLATFORM_COLORS = {
@@ -90,6 +95,10 @@ function readSaved() {
 }
 
 const dateInputValue = (date) => format(date, "yyyy-MM-dd");
+const formatFileSize = (size) => {
+  const bytes = Number(size) || 0;
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+};
 
 export default function CMXalette() {
   const [saved, setSaved] = useState(readSaved);
@@ -98,6 +107,13 @@ export default function CMXalette() {
   const [activeSection, setActiveSection] = useState("calendar");
   const [networkModalOpen, setNetworkModalOpen] = useState(false);
   const [networkDraft, setNetworkDraft] = useState(emptyNetwork());
+  const [presentations, setPresentations] = useState([]);
+  const [presentationsLoading, setPresentationsLoading] = useState(true);
+  const [presentationsError, setPresentationsError] = useState("");
+  const [presentationModalOpen, setPresentationModalOpen] = useState(false);
+  const [presentationFile, setPresentationFile] = useState(null);
+  const [presentationTitle, setPresentationTitle] = useState("");
+  const [uploadingPresentation, setUploadingPresentation] = useState(false);
   const [taskDraft, setTaskDraft] = useState("");
   const [draft, setDraft] = useState(() => ({
     title: "",
@@ -111,6 +127,15 @@ export default function CMXalette() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   }, [saved]);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/xalette/presentations")
+      .then((response) => { if (active) setPresentations(response.data || []); })
+      .catch((error) => { if (active) setPresentationsError(error?.response?.data?.error || "Impossible de charger les PowerPoints."); })
+      .finally(() => { if (active) setPresentationsLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const weekStart = startOfWeek(weekDate, { weekStartsOn: 1 });
   const weekEnd = addDays(weekStart, 5);
@@ -180,6 +205,50 @@ export default function CMXalette() {
     setNetworkModalOpen(false);
   };
 
+  const choosePresentation = (file) => {
+    setPresentationFile(file || null);
+    if (file) setPresentationTitle(file.name.replace(/\.pptx?$/i, ""));
+  };
+
+  const uploadPresentation = async (event) => {
+    event.preventDefault();
+    if (!presentationFile || !presentationTitle.trim()) return;
+    setUploadingPresentation(true);
+    setPresentationsError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", presentationFile);
+      formData.append("title", presentationTitle.trim());
+      const response = await api.post("/xalette/presentations", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setPresentations((current) => [response.data, ...current]);
+      setPresentationModalOpen(false);
+      setPresentationFile(null);
+      setPresentationTitle("");
+    } catch (error) {
+      setPresentationsError(error?.response?.data?.error || "Le PowerPoint n’a pas pu être déposé.");
+    } finally {
+      setUploadingPresentation(false);
+    }
+  };
+
+  const downloadPresentation = async (presentation) => {
+    try {
+      const response = await api.get(`/xalette/presentations/${presentation.id}/download`, { responseType: "blob" });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = presentation.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setPresentationsError(error?.response?.data?.error || "Le téléchargement a échoué.");
+    }
+  };
+
   const openNewPost = (date = weekDate) => {
     setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
     setModalOpen(true);
@@ -210,6 +279,7 @@ export default function CMXalette() {
       <nav className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm" aria-label="Sections Xalette Space">
         <button type="button" onClick={() => setActiveSection("calendar")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "calendar" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><CalendarDays className="mr-2 inline h-4 w-4" />Calendrier éditorial</button>
         <button type="button" onClick={() => setActiveSection("networks")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "networks" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><UsersRound className="mr-2 inline h-4 w-4" />Mes réseaux</button>
+        <button type="button" onClick={() => setActiveSection("presentations")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "presentations" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><FileText className="mr-2 inline h-4 w-4" />PowerPoints</button>
       </nav>
 
       {activeSection === "calendar" ? <>
@@ -322,7 +392,7 @@ export default function CMXalette() {
       </section>
 
       <div className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" /> Tes publications et ta checklist sont enregistrées dans ce navigateur pour cette première étape.</div>
-      </> : (
+      </> : activeSection === "networks" ? (
         <section className="space-y-4" aria-label="Informations des réseaux sociaux">
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-orange-100 bg-gradient-to-r from-orange-50 to-rose-50 p-5 sm:p-6">
             <div>
@@ -357,6 +427,48 @@ export default function CMXalette() {
             ))}
           </div>
           <p className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" />Ces chiffres sont saisis manuellement pour le moment. La connexion automatique sera une étape à part.</p>
+        </section>
+      ) : (
+        <section className="space-y-4" aria-label="Bibliothèque de présentations PowerPoint">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-orange-100 bg-gradient-to-r from-orange-50 to-amber-50 p-5 sm:p-6">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-700">Documents de travail</p>
+              <h2 className="mt-1 text-2xl font-black text-slate-900">Bibliothèque PowerPoint</h2>
+              <p className="mt-1 text-sm text-slate-600">Dépose un fichier .ppt ou .pptx : une référence lui sera attribuée automatiquement.</p>
+            </div>
+            <button type="button" onClick={() => { setPresentationFile(null); setPresentationTitle(""); setPresentationModalOpen(true); }} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-orange-700"><Upload className="h-4 w-4" />Déposer un PowerPoint</button>
+          </div>
+
+          {presentationsError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{presentationsError}</p>}
+          {presentationsLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-3xl border border-slate-200 bg-white py-12 text-sm font-semibold text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-orange-500" />Chargement des fichiers…</div>
+          ) : presentations.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-orange-200 bg-white px-5 py-12 text-center">
+              <FileText className="mx-auto h-10 w-10 text-orange-300" />
+              <h3 className="mt-3 font-bold text-slate-800">Aucun PowerPoint pour le moment</h3>
+              <p className="mt-1 text-sm text-slate-500">Le premier fichier déposé recevra une référence pour le retrouver facilement.</p>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+              <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] items-center gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 sm:grid">
+                <span>Présentation / référence</span><span>Fichier</span><span>Déposé le</span><span>Action</span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {presentations.map((presentation) => (
+                  <article key={presentation.id} className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4 sm:px-5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600"><FileText className="h-5 w-5" /></span>
+                      <div className="min-w-0"><p className="truncate font-bold text-slate-800">{presentation.title}</p><p className="mt-0.5 font-mono text-xs font-semibold text-orange-700">{presentation.reference}</p></div>
+                    </div>
+                    <div className="min-w-0 pl-[52px] sm:pl-0"><p className="truncate text-sm text-slate-700" title={presentation.filename}>{presentation.filename}</p><p className="text-xs text-slate-500">{formatFileSize(presentation.file_size)} · {presentation.uploader_name || "Équipe ODC"}</p></div>
+                    <p className="pl-[52px] text-xs font-medium text-slate-500 sm:pl-0">{format(new Date(presentation.created_at), "dd/MM/yyyy", { locale: fr })}</p>
+                    <button type="button" onClick={() => downloadPresentation(presentation)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"><Download className="h-4 w-4" />Télécharger</button>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="text-xs text-slate-500">Les fichiers sont enregistrés dans la bibliothèque de l’équipe, accessibles aux membres de Xalette Space. Taille maximale : 25 Mo.</p>
         </section>
       )}
 
@@ -395,6 +507,25 @@ export default function CMXalette() {
               <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold text-slate-700">Nombre d’abonnés<input type="number" min="0" value={networkDraft.followers} onChange={(event) => setNetworkDraft((current) => ({ ...current, followers: event.target.value }))} placeholder="0" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label><label className="text-sm font-semibold text-slate-700">Taux d’engagement (%)<input type="number" min="0" max="100" step="0.01" value={networkDraft.engagementRate} onChange={(event) => setNetworkDraft((current) => ({ ...current, engagementRate: event.target.value }))} placeholder="0,00" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label></div>
               <label className="block text-sm font-semibold text-slate-700">Engagements et notes<textarea rows="3" value={networkDraft.commitments} onChange={(event) => setNetworkDraft((current) => ({ ...current, commitments: event.target.value }))} placeholder="Ex. 3 publications par semaine, répondre aux commentaires…" className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
               <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setNetworkModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Enregistrer le réseau</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {presentationModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !uploadingPresentation) setPresentationModalOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="presentation-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Bibliothèque Xalette</p><h2 id="presentation-title" className="mt-1 text-xl font-black text-slate-900">Déposer un PowerPoint</h2></div><button type="button" disabled={uploadingPresentation} onClick={() => setPresentationModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" /></button></div>
+            <form onSubmit={uploadPresentation} className="mt-5 space-y-4">
+              <label className="block text-sm font-semibold text-slate-700">Titre de la présentation<input required maxLength={180} value={presentationTitle} onChange={(event) => setPresentationTitle(event.target.value)} placeholder="Ex. Plan de communication 2026" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+              <label className="block cursor-pointer rounded-2xl border border-dashed border-orange-300 bg-orange-50/60 p-5 text-center transition hover:bg-orange-50">
+                <Upload className="mx-auto h-7 w-7 text-orange-500" />
+                <span className="mt-2 block text-sm font-bold text-slate-800">{presentationFile ? presentationFile.name : "Choisir un fichier PowerPoint"}</span>
+                <span className="mt-1 block text-xs text-slate-500">Format .ppt ou .pptx · 25 Mo maximum</span>
+                <input type="file" accept=".ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={(event) => choosePresentation(event.target.files?.[0])} className="sr-only" />
+              </label>
+              {presentationsError && <p role="alert" className="text-sm text-red-700">{presentationsError}</p>}
+              <div className="flex justify-end gap-2 pt-1"><button type="button" disabled={uploadingPresentation} onClick={() => setPresentationModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" disabled={!presentationFile || !presentationTitle.trim() || uploadingPresentation} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50">{uploadingPresentation && <Loader2 className="h-4 w-4 animate-spin" />}{uploadingPresentation ? "Dépôt en cours…" : "Déposer et générer la référence"}</button></div>
             </form>
           </section>
         </div>
