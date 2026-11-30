@@ -1,3 +1,303 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  addDays,
+  addWeeks,
+  format,
+  isSameDay,
+  isSameMonth,
+  isToday,
+  startOfWeek,
+  subWeeks,
+} from "date-fns";
+import { fr } from "date-fns/locale";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Clock3,
+  Plus,
+  Sparkles,
+  X,
+} from "lucide-react";
+
+const STORAGE_KEY = "inside-odc:xalette-editorial-v1";
+const PLATFORM_COLORS = {
+  Instagram: "border-pink-200 bg-pink-50 text-pink-700",
+  Facebook: "border-blue-200 bg-blue-50 text-blue-700",
+  LinkedIn: "border-sky-200 bg-sky-50 text-sky-700",
+  TikTok: "border-slate-300 bg-slate-100 text-slate-800",
+  YouTube: "border-red-200 bg-red-50 text-red-700",
+  Autre: "border-violet-200 bg-violet-50 text-violet-700",
+};
+const STATUS_OPTIONS = ["À préparer", "En validation", "Validée", "Publiée"];
+const CONTENT_COLORS = {
+  Image: "border-teal-200 bg-teal-100 text-teal-900",
+  Vidéo: "border-amber-200 bg-amber-100 text-amber-900",
+  Visuel: "border-orange-200 bg-orange-100 text-orange-900",
+  Carrousel: "border-violet-200 bg-violet-100 text-violet-900",
+  Story: "border-rose-200 bg-rose-100 text-rose-900",
+  Autre: "border-slate-200 bg-slate-100 text-slate-800",
+};
+
+const STARTER_TASKS = [
+  "Rassembler les idées et actualités de la semaine",
+  "Préparer les textes et les visuels des publications",
+  "Envoyer les contenus en validation",
+  "Programmer les publications validées",
+  "Relever les résultats de la semaine",
+];
+
+function readSaved() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return {
+      posts: Array.isArray(saved?.posts) ? saved.posts : [],
+      tasks: Array.isArray(saved?.tasks)
+        ? saved.tasks
+        : STARTER_TASKS.map((label, index) => ({ id: `starter-${index}`, label, done: false })),
+    };
+  } catch {
+    return {
+      posts: [],
+      tasks: STARTER_TASKS.map((label, index) => ({ id: `starter-${index}`, label, done: false })),
+    };
+  }
+}
+
+const dateInputValue = (date) => format(date, "yyyy-MM-dd");
+
 export default function CMXalette() {
-  return <main aria-label="XALLETTE SPACE" className="min-h-[calc(100vh-12rem)]" />;
+  const [saved, setSaved] = useState(readSaved);
+  const [weekDate, setWeekDate] = useState(() => new Date());
+  const [modalOpen, setModalOpen] = useState(false);
+  const [taskDraft, setTaskDraft] = useState("");
+  const [draft, setDraft] = useState(() => ({
+    title: "",
+    date: dateInputValue(new Date()),
+    time: "10:00",
+    platform: "Instagram",
+    type: "Image",
+    status: "À préparer",
+  }));
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+  }, [saved]);
+
+  const weekStart = startOfWeek(weekDate, { weekStartsOn: 1 });
+  const weekEnd = addDays(weekStart, 5);
+  const days = Array.from({ length: 6 }, (_, index) => addDays(weekStart, index));
+  const months = Array.from({ length: 12 }, (_, index) => new Date(weekDate.getFullYear(), index, 1));
+  const sortedPosts = useMemo(
+    () => [...saved.posts].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
+    [saved.posts],
+  );
+
+  const toggleTask = (id) => setSaved((current) => ({
+    ...current,
+    tasks: current.tasks.map((task) => task.id === id ? { ...task, done: !task.done } : task),
+  }));
+
+  const addTask = (event) => {
+    event.preventDefault();
+    const label = taskDraft.trim();
+    if (!label) return;
+    setSaved((current) => ({
+      ...current,
+      tasks: [...current.tasks, { id: crypto.randomUUID(), label, done: false }],
+    }));
+    setTaskDraft("");
+  };
+
+  const addPost = (event) => {
+    event.preventDefault();
+    if (!draft.title.trim() || !draft.date) return;
+    setSaved((current) => ({
+      ...current,
+      posts: [...current.posts, { ...draft, title: draft.title.trim(), id: crypto.randomUUID() }],
+    }));
+    setModalOpen(false);
+    setDraft({ title: "", date: dateInputValue(weekDate), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
+  };
+
+  const updatePostStatus = (postId, status) => setSaved((current) => ({
+    ...current,
+    posts: current.posts.map((post) => post.id === postId ? { ...post, status } : post),
+  }));
+
+  const deletePost = (postId) => setSaved((current) => ({
+    ...current,
+    posts: current.posts.filter((post) => post.id !== postId),
+  }));
+
+  const openNewPost = (date = weekDate) => {
+    setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
+    setModalOpen(true);
+  };
+
+  return (
+    <main aria-label="XALLETTE SPACE" className="mx-auto min-h-[calc(100vh-12rem)] max-w-[1500px] space-y-5 pb-10">
+      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-orange-50 via-rose-50 to-amber-100 p-5 shadow-sm sm:p-7">
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-orange-700">
+              <Sparkles className="h-3.5 w-3.5" /> Espace de travail
+            </span>
+            <h1 className="mt-3 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">Xalette Space</h1>
+            <p className="mt-1 text-sm text-slate-600 sm:text-base">Ton petit studio pour imaginer, organiser et suivre les contenus ODC.</p>
+          </div>
+          <div className="flex items-center gap-3 self-end sm:self-center">
+            <div className="hidden text-right sm:block">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Cette semaine</p>
+              <p className="font-bold text-slate-800">{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</p>
+            </div>
+            <div className="sticker-sprite h-[88px] w-[88px] shrink-0 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui fait un clin d’œil" />
+          </div>
+        </div>
+        <div className="pointer-events-none absolute -bottom-12 right-28 h-36 w-36 rounded-full bg-orange-200/50 blur-2xl" />
+      </header>
+
+      <section className="overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] shadow-sm" aria-label="Calendrier éditorial hebdomadaire">
+        <div className="flex flex-col gap-4 border-b border-orange-100 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-orange-600"><CalendarDays className="h-5 w-5" /><span className="text-xs font-extrabold uppercase tracking-[0.16em]">Planning de contenu</span></div>
+              <h2 className="mt-1 text-xl font-extrabold text-slate-900 sm:text-2xl">Calendrier éditorial</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setWeekDate(new Date())} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300">Aujourd’hui</button>
+              <button type="button" aria-label="Semaine précédente" onClick={() => setWeekDate((date) => subWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-orange-300"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" aria-label="Semaine suivante" onClick={() => setWeekDate((date) => addWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-orange-300"><ChevronRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => openNewPost(weekDate)} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-3 py-2 text-sm font-bold text-white shadow-sm hover:bg-orange-700"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Planifier</span></button>
+            </div>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Choisir un mois">
+            {months.map((month) => (
+              <button key={month.getMonth()} type="button" onClick={() => setWeekDate(month)} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide transition ${isSameMonth(month, weekDate) ? "bg-orange-500 text-white shadow-sm" : "bg-white/80 text-slate-500 hover:bg-orange-100 hover:text-orange-800"}`}>
+                {format(month, "MMM", { locale: fr })}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 sm:hidden">
+            <button type="button" onClick={() => setWeekDate((date) => subWeeks(date, 1))} className="inline-flex items-center gap-1"><ArrowLeft className="h-3.5 w-3.5" /> Semaine</button>
+            <span>{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</span>
+            <button type="button" onClick={() => setWeekDate((date) => addWeeks(date, 1))} className="inline-flex items-center gap-1">Semaine <ArrowRight className="h-3.5 w-3.5" /></button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto p-3 sm:p-5">
+          <div className="grid min-w-[960px] grid-cols-6 gap-2.5">
+            {days.map((day) => {
+              const dayPosts = sortedPosts.filter((post) => isSameDay(new Date(`${post.date}T12:00:00`), day));
+              return (
+                <div key={dateInputValue(day)} className={`flex min-h-[310px] flex-col rounded-2xl border p-2.5 ${isToday(day) ? "border-orange-300 bg-orange-50/70 ring-1 ring-orange-200" : "border-orange-100 bg-white/85"}`}>
+                  <div className="mb-3 flex items-start justify-between gap-1 border-b border-slate-100 pb-2">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">{format(day, "EEEE", { locale: fr })}</p>
+                      <p className={`mt-0.5 text-lg font-black ${isToday(day) ? "text-orange-700" : "text-slate-800"}`}>{format(day, "d MMM", { locale: fr })}</p>
+                    </div>
+                    <button type="button" aria-label={`Ajouter une publication le ${format(day, "d MMMM", { locale: fr })}`} onClick={() => openNewPost(day)} className="rounded-lg p-1.5 text-slate-400 hover:bg-orange-100 hover:text-orange-700"><Plus className="h-4 w-4" /></button>
+                  </div>
+                  <div className="flex flex-1 flex-col gap-2">
+                    {dayPosts.map((post) => (
+                      <article key={post.id} className={`group rounded-xl border p-2.5 shadow-sm ${CONTENT_COLORS[post.type] || CONTENT_COLORS.Autre}`}>
+                        <div className="flex items-start justify-between gap-1">
+                          <p className="text-[11px] font-extrabold leading-snug">{post.title}</p>
+                          <button type="button" onClick={() => deletePost(post.id)} aria-label={`Supprimer ${post.title}`} className="-mr-1 -mt-1 rounded p-1 text-slate-400 opacity-70 hover:bg-white/70 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100"><X className="h-3 w-3" /></button>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                          <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{post.time}</span>
+                          <span className={`rounded-full border px-1.5 py-0.5 ${PLATFORM_COLORS[post.platform] || PLATFORM_COLORS.Autre}`}>{post.platform}</span>
+                        </div>
+                        <label className="mt-2 block">
+                          <span className="sr-only">Statut de {post.title}</span>
+                          <select value={post.status} onChange={(event) => updatePostStatus(post.id, event.target.value)} className="w-full rounded-lg border border-black/10 bg-white/70 px-2 py-1 text-[10px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-orange-300">
+                            {STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}
+                          </select>
+                        </label>
+                      </article>
+                    ))}
+                    {dayPosts.length === 0 && <button type="button" onClick={() => openNewPost(day)} className="flex min-h-20 flex-1 items-center justify-center rounded-xl border border-dashed border-orange-200 text-xs font-medium text-slate-400 transition hover:border-orange-400 hover:bg-orange-50 hover:text-orange-700">+ Ajouter un contenu</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+            <span className="mr-1 text-slate-500">Types de contenu</span>
+            {Object.entries(CONTENT_COLORS).filter(([type]) => type !== "Autre").map(([type, color]) => <span key={type} className={`rounded-full border px-2.5 py-1 ${color}`}>{type}</span>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-600">Les petites étapes</p>
+              <h2 className="mt-1 text-xl font-extrabold text-slate-900">Checklist de la semaine</h2>
+            </div>
+            <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-700">{saved.tasks.filter((task) => task.done).length}/{saved.tasks.length} terminées</span>
+          </div>
+          <div className="mt-4 space-y-2">
+            {saved.tasks.map((task) => (
+              <button key={task.id} type="button" onClick={() => toggleTask(task.id)} className="flex w-full items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-left transition hover:border-orange-200 hover:bg-orange-50/60">
+                {task.done ? <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" /> : <Circle className="h-5 w-5 shrink-0 text-slate-300" />}
+                <span className={`flex-1 text-sm font-medium ${task.done ? "text-slate-400 line-through" : "text-slate-700"}`}>{task.label}</span>
+                {task.done && <Check className="h-4 w-4 text-emerald-600" />}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={addTask} className="mt-3 flex gap-2">
+            <input value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Ajouter une tâche à la checklist…" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
+            <button type="submit" aria-label="Ajouter la tâche" className="rounded-xl bg-slate-900 px-3 text-white hover:bg-slate-700"><Plus className="h-4 w-4" /></button>
+          </form>
+        </div>
+
+        <aside className="relative flex min-h-[220px] flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-rose-50 to-orange-100 p-5">
+          <div className="relative z-10">
+            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-rose-700">Ton coin créatif</p>
+            <h2 className="mt-1 text-lg font-black text-slate-900">Un pas après l’autre 🧡</h2>
+            <p className="mt-2 max-w-[190px] text-sm leading-relaxed text-slate-600">Les idées, la validation et les publications sont réunies dans ton planning.</p>
+          </div>
+          <div className="sticker-sprite relative z-10 ml-auto mt-3 h-[112px] w-[112px] rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "100% 100%" }} role="img" aria-label="Sticker Xalette qui travaille sur son ordinateur" />
+          <div className="pointer-events-none absolute -bottom-10 -left-8 h-32 w-32 rounded-full bg-pink-200/50 blur-2xl" />
+        </aside>
+      </section>
+
+      <div className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" /> Tes publications et ta checklist sont enregistrées dans ce navigateur pour cette première étape.</div>
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="new-post-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Calendrier éditorial</p><h2 id="new-post-title" className="mt-1 text-xl font-black text-slate-900">Planifier un contenu</h2></div>
+              <button type="button" onClick={() => setModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={addPost} className="mt-5 space-y-3.5">
+              <label className="block text-sm font-semibold text-slate-700">Sujet de la publication<input autoFocus required value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Ex. Retour en images de l’atelier" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" /></label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-sm font-semibold text-slate-700">Date<input required type="date" value={draft.date} onChange={(event) => setDraft((current) => ({ ...current, date: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+                <label className="text-sm font-semibold text-slate-700">Heure<input required type="time" value={draft.time} onChange={(event) => setDraft((current) => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-sm font-semibold text-slate-700">Réseau<select value={draft.platform} onChange={(event) => setDraft((current) => ({ ...current, platform: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{["Instagram", "Facebook", "LinkedIn", "TikTok", "YouTube", "Autre"].map((platform) => <option key={platform}>{platform}</option>)}</select></label>
+                <label className="text-sm font-semibold text-slate-700">Type<select value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{["Image", "Vidéo", "Visuel", "Carrousel", "Story", "Autre"].map((type) => <option key={type}>{type}</option>)}</select></label>
+              </div>
+              <label className="block text-sm font-semibold text-slate-700">Statut<select value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>
+              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Ajouter au calendrier</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      <style>{`.sticker-sprite{background-image:url('/xalette/stickers-ede.jpeg');background-size:300% 200%;background-repeat:no-repeat;}`}</style>
+    </main>
+  );
 }
