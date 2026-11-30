@@ -264,18 +264,23 @@ const TYPES_JOURNAL = {
 const ROLES_JOURNAL = { admin: "ODC", partner: "partenaire", coach: "coach" };
 const CHAMPS_LISIBLES = {
   titre: "Titre", description: "Description", date: "Date", date_fin: "Date de fin", lieu: "Lieu",
-  mode: "Modalité", duree_heures: "Durée (h)", dispositif: "Dispositif", partenaire: "Partenaire",
+  mode: "Modalité", duree_heures: "Durée (h)", heure_debut: "Heure de début", heure_fin: "Heure de fin", dispositif: "Dispositif", partenaire: "Partenaire",
   effectif_estime: "Effectif estimé", nom: "Nom", prenom: "Prénom", email: "Email", telephone: "Téléphone",
   genre: "Genre", age_range: "Tranche d'âge", statut: "Statut", structure: "Structure",
 };
-const valeurLisible = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
+const valeurLisible = (v) => {
+  if (v === null || v === undefined || v === "") return "—";
+  const t = String(v);
+  /* Une heure enregistrée « 13:00:00 » se lit « 13:00 ». */
+  return /^\d{2}:\d{2}:\d{2}$/.test(t) ? t.slice(0, 5) : t;
+};
 
 /**
  * Les décisions d'ODC sur une activité : valider, signaler (une remarque à
  * corriger) ou rejeter. Les deux dernières demandent un commentaire, que le
  * partenaire lira sur sa fiche sans pouvoir l'effacer.
  */
-function DecisionOdc({ statut, decision, setDecision, commentaire, setCommentaire, enCours, onDecider }) {
+function DecisionOdc({ statut, signalee, decision, setDecision, commentaire, setCommentaire, enCours, onDecider }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -288,6 +293,17 @@ function DecisionOdc({ statut, decision, setDecision, commentaire, setCommentair
             className="btn border border-emerald-300 bg-emerald-50 text-xs text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
           >
             <CheckCircle2 className="h-3.5 w-3.5" /> Valider
+          </button>
+        )}
+        {signalee && (
+          <button
+            type="button"
+            onClick={() => onDecider("retirer")}
+            disabled={enCours}
+            className="btn border border-slate-300 bg-white text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            title="Retirer le repère rouge et son commentaire"
+          >
+            Retirer le signalement
           </button>
         )}
         <button
@@ -465,6 +481,7 @@ export default function ActivityDetail() {
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
 
+
   // Add Participant Modal
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addMode, setAddMode] = useState("new"); // 'new' | 'existing'
@@ -566,9 +583,16 @@ export default function ActivityDetail() {
   const decider = async (chemin, motif) => {
     setDecisionEnCours(true);
     try {
-      await api.patch(`/reliability/${id}/${chemin}`, motif ? { motif } : {});
+      if (chemin === "retirer") {
+        await api.patch(`/activities/${id}/attention`, { needs_attention: false });
+      } else {
+        await api.patch(`/reliability/${id}/${chemin}`, motif ? { motif } : {});
+      }
       toast.success(
-        chemin === "validate" ? "Activité validée." : chemin === "signal" ? "Activité signalée au partenaire." : "Activité rejetée.",
+        chemin === "validate" ? "Activité validée."
+          : chemin === "signal" ? "Activité signalée au partenaire."
+            : chemin === "retirer" ? "Signalement retiré."
+              : "Activité rejetée.",
       );
       setDecision(null);
       setCommentaireDecision("");
@@ -1231,7 +1255,7 @@ export default function ActivityDetail() {
       </div>
 
       {/* Hero Header Card */}
-      <section className="surface-glass p-4 md:p-5 rounded-2xl relative overflow-hidden border border-slate-200/80 shadow-md">
+      <section className={`surface-glass p-4 md:p-5 rounded-2xl relative overflow-hidden border shadow-md ${activity.needs_attention || activity.reliability_status === "rejetee" ? "border-red-300 bg-red-50/90" : "border-slate-200/80"}`}>
         {/* Accent décoratif orange : un cercle dégradé subtil en arrière-plan
             qui rappelle l'identité Sonatel/ODC sans surcharger la lecture. */}
         <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-orange-100/50 to-transparent rounded-full -translate-y-1/3 translate-x-1/3 pointer-events-none" />
@@ -1242,8 +1266,8 @@ export default function ActivityDetail() {
                 {statusLabel}
               </span>
               {activity.mode && (
-                <span className="badge bg-slate-100 text-slate-700 font-medium">
-                  {activity.mode === "ligne" ? "🌐 En ligne" : "📍 Présentiel"}
+                <span className={`badge border font-bold ${activity.mode === "ligne" ? "border-sky-300 bg-sky-100 text-sky-800" : "border-teal-200 bg-teal-50 text-teal-800"}`}>
+                  {activity.mode === "ligne" ? "🌐 ACTIVITÉ EN LIGNE" : "📍 EN PRÉSENTIEL"}
                 </span>
               )}
               {activity.device_name && (
@@ -1276,6 +1300,28 @@ export default function ActivityDetail() {
                 Activité réalisée par votre coach{activity.coach_name ? ` ${activity.coach_name}` : ""} : elle compte dans
                 vos réalisations, et vous la consultez en lecture.
               </p>
+            )}
+
+            {/* Rouge : signalée par ODC (repère « à corriger »). */}
+            {activity.needs_attention && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <p className="font-semibold">
+                  Activité signalée par ODC : à corriger
+                  {activity.attention_le && (
+                    <span className="font-normal text-red-700/80"> — le {formatDate(activity.attention_le)}</span>
+                  )}
+                </p>
+                <p className="mt-1 whitespace-pre-line rounded-lg bg-white/70 px-2.5 py-1.5 text-red-800">
+                  {activity.attention_comment || "Commentaire manquant."}
+                </p>
+                {!isAdmin && !enLecture && (
+                  <p className="mt-1.5 text-xs text-red-700/90">
+                    Corrigez ce qui est demandé : modifiez l&apos;activité, complétez la liste de présences ou
+                    joignez le rapport. Dès votre première correction, elle repasse en attente de validation et
+                    un administrateur ODC la reverra.
+                  </p>
+                )}
+              </div>
             )}
 
             {/* Rouge : rejetée ou signalée par ODC. Le partenaire voit le
@@ -1317,18 +1363,20 @@ export default function ActivityDetail() {
 
             {/* Orange : corrigée par le partenaire, en attente de la revue. Le
                 commentaire d'ODC reste lisible jusqu'à la décision. */}
-            {activity.reliability_status === "a_verifier" && activity.corrigee_le && (
+            {activity.reliability_status === "a_verifier" && activity.corrigee_le && !activity.needs_attention && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <p className="font-semibold">
                   Corrigée le {formatDate(activity.corrigee_le)} — en attente de validation par ODC
                 </p>
-                {activity.validation_motif && (
+                {(activity.attention_comment || activity.validation_motif) && (
                   <p className="mt-1 text-amber-800">
-                    {activity.validation_type === "signalement" ? "Signalement" : "Rejet"} d&apos;ODC
-                    {(activity.validation_le || activity.commentaire_odc_le)
-                      ? ` du ${formatDate(activity.validation_le || activity.commentaire_odc_le)}`
-                      : ""}{" "}
-                    : « {activity.validation_motif} »
+                    {activity.attention_comment ? "Signalement" : "Rejet"} d&apos;ODC
+                    {activity.attention_comment
+                      ? (activity.attention_le ? ` du ${formatDate(activity.attention_le)}` : "")
+                      : (activity.validation_le || activity.commentaire_odc_le)
+                        ? ` du ${formatDate(activity.validation_le || activity.commentaire_odc_le)}`
+                        : ""}{" "}
+                    : « {activity.attention_comment || activity.validation_motif} »
                   </p>
                 )}
               </div>
@@ -1338,6 +1386,7 @@ export default function ActivityDetail() {
             {isAdmin && (
               <DecisionOdc
                 statut={activity.reliability_status}
+                signalee={activity.needs_attention === true}
                 decision={decision}
                 setDecision={setDecision}
                 commentaire={commentaireDecision}
@@ -1359,6 +1408,12 @@ export default function ActivityDetail() {
                 {activity.date_fin && activity.date_fin !== activity.activity_date
                   ? `Du ${formatDate(activity.activity_date)} au ${formatDate(activity.date_fin)}`
                   : formatDate(activity.activity_date)}
+              </span>
+              <span className={`flex items-center gap-1.5 font-bold ${activity.start_time && activity.end_time ? "text-slate-700" : "text-amber-700"}`}>
+                <Clock className={`w-4 h-4 ${activity.start_time && activity.end_time ? "text-sky-600" : "text-amber-600"}`} />
+                {activity.start_time && activity.end_time
+                  ? `Formation : ${String(activity.start_time).slice(0, 5)} – ${String(activity.end_time).slice(0, 5)}`
+                  : "Horaires non renseignés"}
               </span>
               {activity.location && (
                 <span className="flex items-center gap-1.5">
@@ -2471,6 +2526,10 @@ export default function ActivityDetail() {
               <div className="py-2.5 flex justify-between">
                 <dt className="text-slate-500 font-medium">Durée totale</dt>
                 <dd className="text-slate-800">{activity.duration_hours ? `${activity.duration_hours} heures` : "Non spécifiée"}</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-slate-500 font-medium">Heure de la formation</dt>
+                <dd className="text-right font-semibold text-slate-800">{activity.start_time && activity.end_time ? `${String(activity.start_time).slice(0, 5)} – ${String(activity.end_time).slice(0, 5)}` : "À préciser"}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-slate-500 font-medium">Lieu / Région</dt>

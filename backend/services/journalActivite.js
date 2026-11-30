@@ -71,22 +71,27 @@ async function apresModification(req, activityId, quoi = {}) {
   if (!Number.isInteger(id)) return null;
   await journalPret();
   const { rows } = await pool.query(
-    "SELECT id, reliability_status, validation_type FROM activities WHERE id = $1",
+    "SELECT id, reliability_status, needs_attention FROM activities WHERE id = $1",
     [id]
   );
   const activite = rows[0];
   if (!activite) return null;
 
   const parAdmin = req?.user?.role === "admin";
-  const aCorriger = activite.reliability_status === "rejetee";
+  /* À corriger : rejetée, ou signalée (le repère rouge). */
+  const aCorriger = activite.reliability_status === "rejetee" || activite.needs_attention === true;
 
   if (aCorriger && !parAdmin) {
+    /* Le rouge s'en va, l'orange vient : en attente de validation. Le
+       commentaire d'ODC — motif du rejet ou du signalement — reste en place,
+       lisible jusqu'à la décision suivante. */
     await pool.query(
       `UPDATE activities
           SET reliability_status = 'a_verifier',
               reliability_manual_override = FALSE,
               validation_origine = 'corrigee',
-              corrigee_le = NOW()
+              corrigee_le = NOW(),
+              needs_attention = FALSE
         WHERE id = $1`,
       [id]
     );
@@ -95,7 +100,7 @@ async function apresModification(req, activityId, quoi = {}) {
       type: "correction",
       commentaire: quoi.resume || null,
       details: quoi.details || {},
-      statutAvant: "rejetee",
+      statutAvant: activite.needs_attention ? "signalee" : "rejetee",
       statutApres: "a_verifier",
     });
     return { corrigee: true };
@@ -112,6 +117,58 @@ async function apresModification(req, activityId, quoi = {}) {
   return { corrigee: false };
 }
 
+/**
+ * Signaler : le repère rouge « à corriger », avec le commentaire d'ODC.
+ * Réservé aux administrateurs — le partenaire ne le pose ni ne l'enlève :
+ * c'est sa correction qui le lève.
+ */
+async function signaler(req, activityId, commentaire) {
+  await journalPret();
+  const id = Number(activityId);
+  const { rows: [a] } = await pool.query(
+    "SELECT id, title, reliability_status, needs_attention FROM activities WHERE id = $1",
+    [id]
+  );
+  if (!a) return null;
+  const { rows: [apres] } = await pool.query(
+    `UPDATE activities
+        SET needs_attention = TRUE, attention_comment = $2, attention_le = NOW(), corrigee_le = NULL
+      WHERE id = $1
+      RETURNING needs_attention, attention_comment, attention_le`,
+    [id, commentaire]
+  );
+  await consigner(req, {
+    activityId: id,
+    type: "signalement",
+    commentaire,
+    statutAvant: a.needs_attention ? "signalee" : a.reliability_status,
+    statutApres: "signalee",
+  });
+  return { ...a, ...apres };
+}
+
+/* Retirer le signalement : décision d'ODC, notée au journal. */
+async function retirerSignalement(req, activityId) {
+  await journalPret();
+  const id = Number(activityId);
+  const { rows: [a] } = await pool.query(
+    `UPDATE activities
+        SET needs_attention = FALSE, attention_comment = NULL, attention_le = NULL
+      WHERE id = $1
+      RETURNING id, title, reliability_status, needs_attention, attention_comment`,
+    [id]
+  );
+  if (!a) return null;
+  await consigner(req, {
+    activityId: id,
+    type: "annulation",
+    commentaire: "Signalement retiré par ODC.",
+    statutAvant: "signalee",
+    statutApres: a.reliability_status,
+  });
+  return a;
+}
+
 async function lireJournal(activityId) {
   await journalPret();
   const { rows } = await pool.query(
@@ -125,4 +182,4 @@ async function lireJournal(activityId) {
   return rows;
 }
 
-module.exports = { consigner, apresModification, lireJournal };
+module.exports = { consigner, apresModification, lireJournal, signaler, retirerSignalement };

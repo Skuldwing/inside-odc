@@ -157,6 +157,18 @@ function ParticipantsList({ activityId }) {
 
 /* D'où vient la décision, ou pourquoi l'activité est revenue dans la file. */
 function Origine({ a }) {
+  /* Signalée par ODC : le repère rouge et son commentaire, en premier. */
+  if (a.needs_attention) {
+    return (
+      <p className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-800">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Signalée{a.attention_le ? ` le ${dateFr(a.attention_le)}` : ""}</strong> — « {a.attention_comment} ».
+          En attente d&apos;une correction du partenaire.
+        </span>
+      </p>
+    );
+  }
   const effectif = a.participants_count;
   if (a.validation_origine === "reouverte") {
     return (
@@ -175,8 +187,8 @@ function Origine({ a }) {
         <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
           <strong>Corrigée par le partenaire{a.corrigee_le ? ` le ${dateFr(a.corrigee_le)}` : ""}</strong>
-          {a.validation_motif ? (
-            <> — {a.validation_type === "signalement" ? "signalement" : "rejet"} précédent : « {a.validation_motif} »</>
+          {a.attention_comment || a.validation_motif ? (
+            <> — {a.attention_comment ? "signalement" : "rejet"} précédent : « {a.attention_comment || a.validation_motif} »</>
           ) : null}
           . Le détail des corrections est dans l&apos;historique de l&apos;activité.
         </span>

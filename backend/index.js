@@ -30,6 +30,7 @@ const { router: emailTemplatesRoutes } = require("./routes/emailTemplates.routes
 const auditRoutes = require("./routes/audit.routes");
 const reliabilityRoutes = require("./routes/reliability.routes");
 const mbootayRoutes = require("./routes/mbootay.routes");
+const xaletteRoutes = require("./routes/xalette.routes");
 const goto27Routes = require("./routes/goto27.routes");
 const profileRoutes = require("./routes/profile.routes");
 const searchRoutes = require("./routes/search.routes");
@@ -51,6 +52,8 @@ const { ensureEspaceBeneficiaire } = require("./migrations/espaceBeneficiaire");
 const { ensureAudience, entretenirAudience } = require("./migrations/audience");
 const { ensureActivityDetailAndProfileSchema } = require("./migrations/activityDetailAndProfile");
 const { ensureActivityTasksSchema } = require("./migrations/activityTasks");
+const { ensureActivityAttentionSchema } = require("./migrations/activityAttention");
+const { ensureActivityScheduleSchema } = require("./migrations/activitySchedule");
 const { ensureGenreSource } = require("./migrations/genreSource");
 const { ensureGoto27Acces } = require("./migrations/goto27Acces");
 const { validationPrete } = require("./migrations/validationActivites");
@@ -222,6 +225,7 @@ app.use("/reliability", reliabilityRoutes);
 app.use("/controle", controleRoutes);
 app.use("/verification", verificationRoutes);
 app.use("/mbootay", mbootayRoutes);
+app.use("/xalette", xaletteRoutes);
 app.use("/goto27", goto27Routes);
 app.use("/profile", profileRoutes);
 app.use("/search", searchRoutes);
@@ -990,6 +994,25 @@ pool.query(`
     console.log("Migration OK: checklist des activites (activity_tasks)");
   } catch (e) {
     console.error("Migration checklist des activites ECHOUEE :", e.message);
+  }
+})();
+
+/* Repérage manuel des activités à corriger, visible dans la liste et la fiche. */
+(async () => {
+  try {
+    await ensureActivityAttentionSchema();
+    console.log("Migration OK: repérage des activités à corriger");
+  } catch (e) {
+    console.error("Migration repérage des activités ECHOUEE :", e.message);
+  }
+})();
+
+(async () => {
+  try {
+    await ensureActivityScheduleSchema();
+    console.log("Migration OK: horaires des activités");
+  } catch (e) {
+    console.error("Migration horaires des activités ECHOUEE :", e.message);
   }
 })();
 

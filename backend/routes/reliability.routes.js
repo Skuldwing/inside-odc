@@ -7,7 +7,7 @@ const { getReliabilityThreshold, setReliabilityThreshold, computeAndStoreReliabi
 const { validationPrete } = require("../migrations/validationActivites");
 const { controlerActivites } = require("../services/controlesActivite");
 const { journalPret } = require("../migrations/journalActivite");
-const { consigner } = require("../services/journalActivite");
+const { consigner, signaler } = require("../services/journalActivite");
 
 const router = express.Router();
 
@@ -47,6 +47,7 @@ router.get("/queue", async (req, res) => {
              a.reliability_details, a.duplicate_of, dup.title AS duplicate_of_title,
              a.validation_origine, a.validation_le, a.validation_effectif, a.validation_motif,
              a.validation_type, a.corrigee_le,
+             a.needs_attention, a.attention_comment, a.attention_le,
              uv.full_name AS validation_par_nom, ud.full_name AS declare_par_nom, ud.role AS declare_par_role,
              p.name AS partner_name, u.full_name AS coach_name,
              COALESCE(ap.participants_count, 0)::int AS participants_count
@@ -146,6 +147,10 @@ async function decider(req, res, statut, type = null) {
             validation_motif = $3,
             validation_type = $5,
             corrigee_le = NULL,
+            /* Valider lève aussi le signalement : la remarque est réglée. */
+            needs_attention = CASE WHEN $1 = 'validee' THEN FALSE ELSE needs_attention END,
+            attention_comment = CASE WHEN $1 = 'validee' THEN NULL ELSE attention_comment END,
+            attention_le = CASE WHEN $1 = 'validee' THEN NULL ELSE attention_le END,
             validation_effectif = (SELECT COUNT(*) FROM activity_participants ap
                                     WHERE ap.activity_id = a.id)
       WHERE a.id = $4
@@ -190,10 +195,17 @@ router.patch("/:id/reject", async (req, res) => {
   }
 });
 
-/* Signaler : une remarque à corriger, avec un commentaire obligatoire. */
+/* Signaler : le repère rouge « à corriger », avec un commentaire
+   obligatoire. Le statut de validation ne bouge pas ; la correction du
+   partenaire lèvera le repère et remettra l'activité en attente. */
 router.patch("/:id/signal", async (req, res) => {
   try {
-    await decider(req, res, "rejetee", "signalement");
+    const motif = typeof req.body?.motif === "string" ? req.body.motif.trim().slice(0, 1000) : "";
+    if (!motif) return res.status(400).json({ error: "Dites au partenaire ce qu'il doit corriger." });
+    const a = await signaler(req, req.params.id, motif);
+    if (!a) return res.status(404).json({ error: "Activité introuvable" });
+    logAudit(req, "UPDATE", "activities", req.params.id, a.title, { action: "needs_attention", motif });
+    res.json({ success: true, needs_attention: true, attention_comment: motif });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur" });

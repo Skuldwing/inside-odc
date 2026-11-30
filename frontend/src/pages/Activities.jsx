@@ -101,6 +101,7 @@ export default function Activities({
 
   const [search, setSearch] = useState(memoire?.search ?? "");
   const [status, setStatus] = useState(memoire?.status ?? "all");
+  const [attentionFilter, setAttentionFilter] = useState(memoire?.attentionFilter ?? "all");
   /* Un partenaire voit aussi ce qu'ont réalisé ses coachs : « toutes »,
      « direct » (les siennes) ou « coachs ». */
   const [realisePar, setRealisePar] = useState(memoire?.realisePar ?? "toutes");
@@ -183,6 +184,8 @@ export default function Activities({
     description: "",
     activity_date: "",
     date_fin: "",
+    start_time: "",
+    end_time: "",
     duration_hours: "",
     location: "",
     device_id: "",
@@ -223,6 +226,8 @@ export default function Activities({
     description: "",
     activity_date: "",
     date_fin: "",
+    start_time: "",
+    end_time: "",
     duration_hours: "",
     location: "",
     device_id: "",
@@ -291,6 +296,8 @@ export default function Activities({
           lecture_seule: a.lecture_seule === true,
           location: a.location || "-",
           date,
+          start_time: a.start_time ? String(a.start_time).slice(0, 5) : "",
+          end_time: a.end_time ? String(a.end_time).slice(0, 5) : "",
           duration_hours: a.duration_hours || "",
           participants: a.participants_count ?? 0,
           /* Lignes de liste de présence d'un côté, personnes distinctes de
@@ -298,6 +305,13 @@ export default function Activities({
              porter les deux sens. */
           personnes_distinctes: a.personnes_distinctes ?? null,
           participants_manual: a.participants_manual ?? null,
+          needs_attention: a.needs_attention === true,
+          attention_comment: a.attention_comment || "",
+          attention_le: a.attention_le || null,
+          /* Rouge : signalée par ODC (repère « à corriger ») ou rejetée.
+             La correction du partenaire la remet en orange. */
+          a_corriger: a.needs_attention === true || a.reliability_status === "rejetee",
+          validation_motif: a.validation_motif || null,
           date_fin: a.date_fin ? String(a.date_fin).slice(0, 10) : null,
           report_filename: a.report_filename || null,
           photo_count: a.photo_count ?? 0,
@@ -475,12 +489,14 @@ export default function Activities({
         } else if (String(a.device_id || "") !== String(deviceFilter)) return false;
       }
       if (status !== "all" && a.status !== status) return false;
+      if (attentionFilter === "flagged" && !a.a_corriger) return false;
+      if (attentionFilter === "normal" && a.a_corriger) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
       if (q && !(a.title || "").toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [activities, role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, realisePar]);
+  }, [activities, role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, attentionFilter, search, realisePar]);
   const nbParCoachs = useMemo(() => activities.filter((a) => a.par_un_coach).length, [activities]);
   const totalPages = Math.ceil(filteredActivities.length / ITEMS_PER_PAGE);
   const sectionPageActivities = filteredActivities.slice(
@@ -492,7 +508,7 @@ export default function Activities({
      (après une modification, une suppression) : on reste sur la page où l'on
      est, tant qu'elle existe — revenir en page 1 après avoir corrigé une
      activité de la page 3 obligeait à tout refaire. */
-  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, viewMode, realisePar].join("|");
+  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, attentionFilter, search, viewMode, realisePar].join("|");
   const derniereCleFiltres = useRef(cleFiltres);
   useEffect(() => {
     if (derniereCleFiltres.current === cleFiltres) return;
@@ -523,12 +539,12 @@ export default function Activities({
      commentaire d'ODC avec elle. Il la corrige ; un administrateur peut la
      supprimer. */
   const peutSupprimer = (a) =>
-    role === "admin" || !(a.reliability_status === "rejetee" || a.corrigee_le);
+    role === "admin" || !(a.a_corriger || a.corrigee_le);
 
   /* Ouvrir une fiche : la liste retient où l'on en est. */
   const ouvrirFiche = (activity) => {
     memoriser(MEMOIRE_LISTE, {
-      page: currentPage, viewMode, search, status, partnerFilter, deviceFilter,
+      page: currentPage, viewMode, search, status, attentionFilter, partnerFilter, deviceFilter,
       coachFilter, anneeFilter, realisePar, filtersOpen,
       calendarDate: calendarDate.toISOString(),
       scrollY: window.scrollY,
@@ -558,6 +574,9 @@ export default function Activities({
       title: "",
       description: "",
       activity_date: "",
+      date_fin: "",
+      start_time: "",
+      end_time: "",
       duration_hours: "",
       location: "",
       device_id: "",
@@ -615,6 +634,8 @@ export default function Activities({
       description: activity.description || "",
       activity_date: activity.date || "",
       date_fin: activity.date_fin || "",
+      start_time: activity.start_time || "",
+      end_time: activity.end_time || "",
       duration_hours: activity.duration_hours || "",
       location: activity.location === "-" ? "" : activity.location || "",
       device_id: activity.device_id || "",
@@ -986,6 +1007,8 @@ export default function Activities({
         description: editForm.description,
         activity_date: editForm.activity_date,
         date_fin: editForm.date_fin || null,
+        start_time: editForm.start_time,
+        end_time: editForm.end_time,
         duration_hours: editForm.duration_hours || null,
         location: editForm.location || null,
         device_id: editForm.device_id || null,
@@ -1148,6 +1171,8 @@ export default function Activities({
         fd.append("description", form.description);
         fd.append("activity_date", form.activity_date);
         if (form.date_fin) fd.append("date_fin", form.date_fin);
+        fd.append("start_time", form.start_time);
+        fd.append("end_time", form.end_time);
         if (form.duration_hours)
           fd.append("duration_hours", form.duration_hours);
         fd.append("location", form.location);
@@ -1193,6 +1218,8 @@ export default function Activities({
           description: form.description,
           activity_date: form.activity_date,
           date_fin: form.date_fin || null,
+          start_time: form.start_time,
+          end_time: form.end_time,
           duration_hours: form.duration_hours || null,
           location: form.location || null,
           mode: form.mode || "presentiel",
@@ -1297,6 +1324,14 @@ export default function Activities({
       clear: () => setStatus("all"),
     });
   }
+  if (attentionFilter !== "all") {
+    activeFilterChips.push({
+      key: "attention",
+      label: "Repérage",
+      value: attentionFilter === "flagged" ? "À corriger" : "Normales",
+      clear: () => setAttentionFilter("all"),
+    });
+  }
   const activeFilterCount = activeFilterChips.length;
 
   const resetFilters = () => {
@@ -1305,6 +1340,7 @@ export default function Activities({
     setDeviceFilter("");
     setAnneeFilter("");
     setStatus("all");
+    setAttentionFilter("all");
   };
   return (
     <div className="space-y-6">
@@ -1438,7 +1474,7 @@ export default function Activities({
 
         <div
           hidden={!filtersOpen}
-          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"}`}
+          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-3 xl:grid-cols-6" : "md:grid-cols-4"}`}
         >
           {role === "admin" ? (
             <select
@@ -1519,6 +1555,17 @@ export default function Activities({
             <option value="planned">Planifiée</option>
             <option value="ongoing">En cours</option>
             <option value="completed">Terminée</option>
+          </select>
+
+          <select
+            className="select"
+            value={attentionFilter}
+            onChange={(e) => setAttentionFilter(e.target.value)}
+            aria-label="Repérage des activités à corriger"
+          >
+            <option value="all">Toutes les couleurs</option>
+            <option value="flagged">À corriger (rouge)</option>
+            <option value="normal">Normales (blanc)</option>
           </select>
         </div>
       </section>
@@ -3831,7 +3878,7 @@ function FormActivityFields({
       </FormSection>
 
       {/* ── Dates & durée ── */}
-      <FormSection icon={CalendarDays} title="Dates & durée">
+      <FormSection icon={CalendarDays} title="Dates, horaires & durée">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -3857,6 +3904,32 @@ function FormActivityFields({
               min={form.activity_date || undefined}
               value={form.date_fin || ""}
               onChange={(e) => setForm({ ...form, date_fin: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Heure de début <span className="text-orange-500">*</span>
+            </label>
+            <input
+              type="time"
+              required
+              max={form.end_time || undefined}
+              className="input mt-1"
+              value={form.start_time || ""}
+              onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Heure de fin <span className="text-orange-500">*</span>
+            </label>
+            <input
+              type="time"
+              required
+              min={form.start_time || undefined}
+              className="input mt-1"
+              value={form.end_time || ""}
+              onChange={(e) => setForm({ ...form, end_time: e.target.value })}
             />
           </div>
           <div>
@@ -4503,7 +4576,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.reliability_status === "rejetee" ? "activity-card-rouge" : ""}`}>
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4524,6 +4597,16 @@ function ActivityGridCard({
           ? `Formateur : ${activity.coach_name}`
           : `${activity.partner} · ${activity.device}`}
       </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
+        {activity.start_time && activity.end_time && <span className="text-xs font-semibold text-slate-600">🕒 {activity.start_time} – {activity.end_time}</span>}
+      </div>
+      {activity.a_corriger && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
+          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
+          <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
+        </div>
+      )}
 
       {activity.description && (
         <p
@@ -4622,7 +4705,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6 ${activity.reliability_status === "rejetee" ? "activity-card-rouge" : ""}`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
@@ -4686,6 +4769,7 @@ function ActivityCard({
                 ? `Du ${activity.date} au ${activity.date_fin}`
                 : activity.date || "-"}
             </span>
+            {activity.start_time && activity.end_time && <span className="flex items-center gap-1.5 font-bold text-slate-700"><Clock size={15} className="text-sky-600" />{activity.start_time} – {activity.end_time}</span>}
           </p>
 
           {/* État du dossier : les pastilles sont rangées ici, sous l'identité
@@ -4700,6 +4784,13 @@ function ActivityCard({
             >
               {activity.statusLabel}
             </span>
+            {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
+            {activity.a_corriger && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
+                <span className="badge border-red-300 bg-red-100 text-red-800" title="Signalée ou rejetée par ODC : à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
+                <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
+              </div>
+            )}
             <span
               className={`badge ${
                 activity.report_filename

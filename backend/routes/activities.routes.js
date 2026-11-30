@@ -12,9 +12,11 @@ const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability, masquerControles } = require("../services/reliability");
 const { validationPrete } = require("../migrations/validationActivites");
 const { journalPret } = require("../migrations/journalActivite");
-const { apresModification, lireJournal } = require("../services/journalActivite");
+const { apresModification, lireJournal, signaler, retirerSignalement } = require("../services/journalActivite");
 const { ensureCoachDevicesSchema, tableAbsente } = require("../migrations/coachDevices");
 const { ensureActivityTasksSchema } = require("../migrations/activityTasks");
+const { ensureActivityAttentionSchema } = require("../migrations/activityAttention");
+const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule");
 const { ensureAttestationsEnvoyees } = require("../migrations/attestationsEnvoyees");
 const { ensureEmargementPartenaire } = require("../migrations/emargementPartenaire");
 const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
@@ -28,6 +30,17 @@ const router = express.Router();
 /* Toute modification d'une activité est notée à son journal ; sur une
    activité rejetée ou signalée, celle du partenaire la remet en attente. */
 router.use("/:id", suivreModifications);
+
+/* Le schéma doit être prêt avant les lectures de liste et de fiche, même si
+   un premier appel arrive pendant le démarrage du serveur. */
+router.use((req, res, next) => {
+  Promise.all([ensureActivityAttentionSchema(), ensureActivityScheduleSchema()])
+    .then(() => next())
+    .catch((err) => {
+      console.error("[ACTIVITY ATTENTION SCHEMA]", err);
+      res.status(500).json({ error: "Le suivi des activités est indisponible." });
+    });
+});
 
 const reportUpload = multer({
   storage: multer.memoryStorage(),
@@ -57,17 +70,19 @@ const photoUpload = multer({
 const ACTIVITY_RETURNING = `
   id, title, description, activity_date, duration_hours, location,
   device_id, partner_id, created_by, created_at, participants_manual,
-  date_fin, coach_id, report_filename, mode, reliability_score,
+  date_fin, start_time, end_time, coach_id, report_filename, mode, reliability_score,
   reliability_status, reliability_details, reliability_manual_override,
-  duplicate_of, form_id, emargement_ferme_manuellement, list_export_name
+  duplicate_of, form_id, emargement_ferme_manuellement, list_export_name,
+  needs_attention, attention_comment
 `;
 
 const ACTIVITY_COLUMNS = `
   a.id, a.title, a.description, a.activity_date, a.duration_hours, a.location,
   a.device_id, a.partner_id, a.created_by, a.created_at, a.participants_manual,
-  a.date_fin, a.coach_id, a.report_filename, a.mode, a.reliability_score,
+  a.date_fin, a.start_time, a.end_time, a.coach_id, a.report_filename, a.mode, a.reliability_score,
   a.reliability_status, a.reliability_details, a.reliability_manual_override,
   a.duplicate_of, a.form_id, a.emargement_ferme_manuellement, a.list_export_name,
+  a.needs_attention, a.attention_comment,
   /* La liste est-elle entree telle qu'elle a ete ecrite, et quelqu'un
      l'a-t-il regardee depuis ? Un effectif sous reserve doit se voir des la
      liste des activites : sinon il finit dans un rapport comme s'il etait
@@ -211,7 +226,7 @@ router.get("/", authMiddleware, async (req, res) => {
     let query = `
       SELECT ${ACTIVITY_COLUMNS},
              a.validation_origine, a.validation_motif, a.validation_le,
-             a.validation_type, a.corrigee_le,
+             a.validation_type, a.corrigee_le, a.attention_le,
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
@@ -335,6 +350,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
       description,
       activity_date,
       date_fin,
+      start_time,
+      end_time,
       duration_hours,
       location,
       device_id,
@@ -344,6 +361,9 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
 
     if (!title || !activity_date) {
       return res.status(400).json({ error: "Titre et date requis" });
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end_time || "") || end_time <= start_time) {
+      return res.status(400).json({ error: "Les heures de début et de fin sont obligatoires. L'heure de fin doit être après l'heure de début." });
     }
 
     let resolvedPartnerId = partner_id || null;
@@ -367,8 +387,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
     const result = await pool.query(
       `
       INSERT INTO activities
-      (title, description, activity_date, date_fin, duration_hours, location, device_id, partner_id, created_by, participants_manual, coach_id, mode)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      (title, description, activity_date, date_fin, start_time, end_time, duration_hours, location, device_id, partner_id, created_by, participants_manual, coach_id, mode)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
       RETURNING ${ACTIVITY_RETURNING}
       `,
       [
@@ -376,6 +396,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
         description,
         activity_date,
         date_fin || null,
+        start_time,
+        end_time,
         duration_hours || null,
         location,
         resolvedDeviceId,
@@ -390,6 +412,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
     const created = result.rows[0];
     logAudit(req, "CREATE", "activities", created.id, created.title, {
       date: created.activity_date,
+      heure_debut: created.start_time,
+      heure_fin: created.end_time,
       mode: created.mode,
       lieu: created.location || null,
       duree_heures: created.duration_hours || null,
@@ -412,6 +436,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
       description,
       activity_date,
       date_fin,
+      start_time,
+      end_time,
       duration_hours,
       location,
       device_id,
@@ -422,9 +448,12 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     if (!title || !activity_date) {
       return res.status(400).json({ error: "Titre et date requis" });
     }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end_time || "") || end_time <= start_time) {
+      return res.status(400).json({ error: "Les heures de début et de fin sont obligatoires. L'heure de fin doit être après l'heure de début." });
+    }
 
     const existing = await pool.query(
-      "SELECT id, title, description, activity_date, date_fin, location, duration_hours, mode, partner_id, coach_id, device_id, participants_manual FROM activities WHERE id = $1",
+      "SELECT id, title, description, activity_date, date_fin, start_time, end_time, location, duration_hours, mode, partner_id, coach_id, device_id, participants_manual FROM activities WHERE id = $1",
       [id]
     );
     if (existing.rows.length === 0) {
@@ -465,14 +494,16 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
           description = $2,
           activity_date = $3,
           date_fin = $4,
-          duration_hours = $5,
-          location = $6,
-          device_id = $7,
-          partner_id = $8,
-          participants_manual = $9,
-          mode = $10,
-          coach_id = $11
-      WHERE id = $12
+          start_time = $5,
+          end_time = $6,
+          duration_hours = $7,
+          location = $8,
+          device_id = $9,
+          partner_id = $10,
+          participants_manual = $11,
+          mode = $12,
+          coach_id = $13
+      WHERE id = $14
       RETURNING ${ACTIVITY_RETURNING}
       `,
       [
@@ -480,6 +511,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
         description || null,
         activity_date,
         date_fin || null,
+        start_time,
+        end_time,
         duration_hours || null,
         location || null,
         resolvedDeviceId,
@@ -497,6 +530,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     if (before.title !== updated.title) modifications.titre = { avant: before.title, apres: updated.title };
     if (toDate(before.activity_date) !== toDate(updated.activity_date)) modifications.date = { avant: toDate(before.activity_date), apres: toDate(updated.activity_date) };
     if (toDate(before.date_fin) !== toDate(updated.date_fin)) modifications.date_fin = { avant: toDate(before.date_fin), apres: toDate(updated.date_fin) };
+    if (String(before.start_time || "").slice(0, 5) !== String(updated.start_time || "").slice(0, 5)) modifications.heure_debut = { avant: before.start_time, apres: updated.start_time };
+    if (String(before.end_time || "").slice(0, 5) !== String(updated.end_time || "").slice(0, 5)) modifications.heure_fin = { avant: before.end_time, apres: updated.end_time };
     if ((before.location || null) !== (updated.location || null)) modifications.lieu = { avant: before.location || null, apres: updated.location || null };
     if ((before.mode || null) !== (updated.mode || null)) modifications.mode = { avant: before.mode, apres: updated.mode };
     if (String(before.duration_hours ?? "") !== String(updated.duration_hours ?? "")) modifications.duree_heures = { avant: before.duration_hours, apres: updated.duration_hours };
@@ -721,7 +756,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
     const query = `
       SELECT ${ACTIVITY_COLUMNS},
              a.validation_origine, a.validation_motif, a.validation_le,
-             a.validation_type, a.corrigee_le,
+             a.validation_type, a.corrigee_le, a.attention_le,
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
@@ -999,6 +1034,39 @@ router.patch("/:id/emargement", authMiddleware, requireWriteAccess, async (req, 
     res.json({ success: true, emargement_ferme_manuellement: updated.rows[0].emargement_ferme_manuellement });
   } catch (err) {
     console.error("[TOGGLE EMARGEMENT]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Marquer une activité à corriger : repère rouge dans la liste, sans changer
+   son statut de réalisation ou sa validation officielle.
+
+   Réservé aux administrateurs : c'est le signalement d'ODC. Le partenaire ne
+   le pose pas et ne l'enlève pas — sa correction le lève, et remet
+   l'activité en attente de validation (services/journalActivite.js). */
+router.patch("/:id/attention", authMiddleware, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { needs_attention, attention_comment } = req.body;
+  if (typeof needs_attention !== "boolean") {
+    return res.status(400).json({ error: "Le repère doit être activé ou retiré." });
+  }
+  if (attention_comment !== undefined && typeof attention_comment !== "string") {
+    return res.status(400).json({ error: "Le commentaire doit être du texte." });
+  }
+  const comment = attention_comment === undefined ? null : attention_comment.trim().slice(0, 1000);
+  if (needs_attention && !comment) {
+    return res.status(400).json({ error: "Explique pourquoi l'activité est à corriger avant de la signaler." });
+  }
+  try {
+    const a = needs_attention ? await signaler(req, id, comment) : await retirerSignalement(req, id);
+    if (!a) return res.status(404).json({ error: "Activité introuvable" });
+    logAudit(req, "UPDATE", "activities", Number(id), a.title, {
+      action: needs_attention ? "needs_attention" : "attention_resolved",
+      motif: needs_attention ? comment : undefined,
+    });
+    res.json({ success: true, needs_attention: a.needs_attention, attention_comment: a.attention_comment });
+  } catch (err) {
+    console.error("[ACTIVITY ATTENTION FLAG]", err);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -1822,7 +1890,7 @@ router.delete("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
 
     await journalPret();
     const existing = await pool.query(
-      "SELECT id, title, activity_date, partner_id, coach_id, reliability_status, corrigee_le FROM activities WHERE id = $1",
+      "SELECT id, title, activity_date, partner_id, coach_id, reliability_status, corrigee_le, needs_attention FROM activities WHERE id = $1",
       [id]
     );
     if (existing.rows.length === 0) {
@@ -1836,7 +1904,8 @@ router.delete("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     /* Supprimer une activité signalée ou rejetée effacerait le commentaire
        d'ODC avec elle : le partenaire la corrige, il ne la supprime pas. */
     if (req.user.role !== "admin"
-        && (existing.rows[0].reliability_status === "rejetee" || existing.rows[0].corrigee_le)) {
+        && (existing.rows[0].reliability_status === "rejetee" || existing.rows[0].corrigee_le
+            || existing.rows[0].needs_attention)) {
       return res.status(403).json({
         error: "Cette activité a été signalée ou rejetée par ODC : corrigez-la plutôt que de la supprimer. Seul un administrateur peut la supprimer.",
       });

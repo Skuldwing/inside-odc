@@ -1,5 +1,6 @@
 const pool = require("../db");
 const { validationPrete } = require("./validationActivites");
+const { ensureActivityAttentionSchema } = require("./activityAttention");
 
 /**
  * Le journal d'une activité : ce qu'ODC en a dit, et ce qui y a changé.
@@ -10,10 +11,10 @@ const { validationPrete } = require("./validationActivites");
  * du partenaire dès qu'il renvoyait l'activité — sans même l'avoir corrigée —,
  * et l'administrateur qui la revoyait ne savait pas ce qui avait changé.
  *
- * Deux colonnes sur l'activité :
- *   validation_type  « rejet » ou « signalement » : la nature de la dernière
- *                    remarque d'ODC (le statut reste « rejetee » dans les deux
- *                    cas : l'activité attend une correction) ;
+ * Trois colonnes sur l'activité :
+ *   validation_type  « rejet » : la nature de la dernière décision négative ;
+ *   attention_le     quand ODC a signalé l'activité (repère rouge « à
+ *                    corriger », needs_attention + attention_comment) ;
  *   corrigee_le      quand le partenaire a corrigé l'activité depuis cette
  *                    remarque — c'est ce qui la fait passer du rouge à
  *                    l'orange, en attente de validation.
@@ -25,10 +26,14 @@ const { validationPrete } = require("./validationActivites");
  */
 async function ensureJournalActivite() {
   await validationPrete();
+  /* Le signalement est le repère « à corriger » (needs_attention,
+     attention_comment) : on lui ajoute sa date. */
+  await ensureActivityAttentionSchema();
   await pool.query(`
     ALTER TABLE activities
       ADD COLUMN IF NOT EXISTS validation_type TEXT,
-      ADD COLUMN IF NOT EXISTS corrigee_le TIMESTAMPTZ
+      ADD COLUMN IF NOT EXISTS corrigee_le TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS attention_le TIMESTAMPTZ
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS activite_journal (
