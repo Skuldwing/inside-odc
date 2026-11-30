@@ -977,6 +977,9 @@ router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, r
     return res.status(400).json({ error: "Le commentaire doit être du texte." });
   }
   const comment = attention_comment === undefined ? null : attention_comment.trim().slice(0, 1000);
+  if (needs_attention && !comment) {
+    return res.status(400).json({ error: "Explique pourquoi l'activité est à corriger avant de la signaler." });
+  }
   try {
     await ensureActivityAttentionSchema();
     const found = await pool.query(
@@ -989,7 +992,7 @@ router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, r
     const updated = await pool.query(
       `UPDATE activities
        SET needs_attention = $1,
-           attention_comment = CASE WHEN $1 THEN COALESCE($2, attention_comment) ELSE NULL END
+           attention_comment = CASE WHEN $1 THEN $2 ELSE NULL END
        WHERE id = $3
        RETURNING needs_attention, attention_comment`,
       [needs_attention, comment, id],

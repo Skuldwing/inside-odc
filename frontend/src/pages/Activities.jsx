@@ -4586,9 +4586,9 @@ function ActivityGridCard({
         {activity.start_time && activity.end_time && <span className="text-xs font-semibold text-slate-600">🕒 {activity.start_time} – {activity.end_time}</span>}
       </div>
       {activity.needs_attention && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
           <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
-          {activity.attention_comment && <span className="max-w-full break-words text-xs font-medium text-red-800" title={activity.attention_comment}>{activity.attention_comment}</span>}
+          <span className="max-w-full break-words text-xs font-semibold text-red-900" title={activity.attention_comment || "Commentaire manquant"}><b>Pourquoi :</b> {activity.attention_comment || "Commentaire manquant — ouvre le détail pour le compléter."}</span>
         </div>
       )}
 
@@ -4768,9 +4768,10 @@ function ActivityCard({
             </span>
             {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
             {activity.needs_attention && (
-              <span className="badge border-red-300 bg-red-100 text-red-800" title="Cette activité a été marquée comme à corriger">
-                <AlertTriangle className="mr-1 inline h-3 w-3" /> À corriger
-              </span>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
+                <span className="badge border-red-300 bg-red-100 text-red-800" title="Cette activité a été marquée comme à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
+                <span className="max-w-full break-words text-xs font-semibold text-red-900" title={activity.attention_comment || "Commentaire manquant"}><b>Pourquoi :</b> {activity.attention_comment || "Commentaire manquant — ouvre le détail pour le compléter."}</span>
+              </div>
             )}
             <span
               className={`badge ${

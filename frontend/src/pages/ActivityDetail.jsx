@@ -927,6 +927,10 @@ export default function ActivityDetail() {
 
   const basculerRepereCorrection = async (next = data?.activity?.needs_attention !== true) => {
     if (!data?.activity || savingAttention) return;
+    if (next && !attentionCommentDraft.trim()) {
+      toast.error("Ajoute le commentaire qui explique ce qu'il faut corriger.");
+      return;
+    }
     setSavingAttention(true);
     try {
       const response = await api.patch(`/activities/${id}/attention`, {
@@ -1113,10 +1117,12 @@ export default function ActivityDetail() {
 
             {!enLecture && (
               <div className="mt-2 max-w-2xl space-y-2 rounded-xl border border-red-200/80 bg-white/70 p-3">
-                <label className="block text-xs font-bold text-slate-700" htmlFor="attention-comment">Commentaire · que faut-il corriger ?</label>
+                <label className="block text-xs font-bold text-slate-700" htmlFor="attention-comment">Pourquoi faut-il corriger ? <span className="text-red-600">(obligatoire pour signaler)</span></label>
                 <textarea
                   id="attention-comment"
                   rows={2}
+                  required={!activity.needs_attention}
+                  aria-required={!activity.needs_attention}
                   maxLength={1000}
                   value={attentionCommentDraft}
                   onChange={(event) => setAttentionCommentDraft(event.target.value)}
@@ -1132,7 +1138,7 @@ export default function ActivityDetail() {
                   <button
                     type="button"
                     onClick={() => basculerRepereCorrection(!activity.needs_attention)}
-                    disabled={savingAttention}
+                    disabled={savingAttention || (!activity.needs_attention && !attentionCommentDraft.trim())}
                     aria-pressed={activity.needs_attention === true}
                     className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition disabled:opacity-60 ${activity.needs_attention ? "border-red-700 bg-red-600 text-white hover:bg-red-700" : "border-red-300 bg-white text-red-700 hover:bg-red-50"}`}
                   >
