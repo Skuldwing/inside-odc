@@ -16,6 +16,7 @@ const { reunir, defaire } = require("../services/identite");
 const { contactsCollectifs } = require("../services/contactsCollectifs");
 const requireAdmin = require("../middleware/role.middleware");
 const { reservePourLaPage } = require("../services/lignesEnReserve");
+const { apresModification } = require("../services/journalActivite");
 const { genreSourcePret } = require("../migrations/genreSource");
 const { proposer, normaliserPrenom, MIN_PERSONNES, ACCORD_MIN } = require("../services/genreParPrenom");
 const {
@@ -598,6 +599,7 @@ router.patch("/:id", authMiddleware, async (req, res) => {
        champs dont un seul a change ne se lit pas. */
     const suivis = ["nom", "prenom", "email", ...CHAMPS_ETAT_CIVIL, "interet_stage"];
     const parId = new Map(avant.map((f) => [f.id, f]));
+    let changementsPrincipale = null;
     for (const f of apres) {
       const ancien = parId.get(f.id) || {};
       const changements = {};
@@ -608,6 +610,7 @@ router.patch("/:id", authMiddleware, async (req, res) => {
       }
       if (notes !== undefined && ancien.notes !== f.notes) changements.notes = { modifiees: true };
       if (!Object.keys(changements).length) continue;
+      if (f.id === principal) changementsPrincipale = changements;
 
       logAudit(req, "UPDATE", "participants", f.id, `${f.prenom || ""} ${f.nom || ""}`.trim(), {
         champs: changements,
@@ -618,6 +621,34 @@ router.patch("/:id", authMiddleware, async (req, res) => {
     }
 
     const principale = apres.find((f) => f.id === principal) || apres[0];
+
+    /* Corrigée depuis la fiche d'une activité : c'est une correction de sa
+       liste. Elle entre au journal de l'activité, et sur une activité
+       rejetée ou signalée, la remet en attente de validation. */
+    const activiteId = Number(req.body?.activite_id);
+    if (changementsPrincipale && Number.isInteger(activiteId) && activiteId > 0) {
+      const { rows: [a] } = await pool.query(
+        `SELECT a.id, a.partner_id, a.coach_id
+           FROM activities a
+           JOIN activity_participants ap ON ap.activity_id = a.id AND ap.participant_id = $2
+          WHERE a.id = $1`,
+        [activiteId, principale.id]
+      );
+      const proprietaire = a && (
+        req.user.role === "admin"
+        || (req.user.role === "coach" ? a.coach_id === req.user.id : String(a.partner_id) === String(req.user.partner_id))
+      );
+      if (proprietaire) {
+        await apresModification(req, activiteId, {
+          resume: "ligne de la liste corrigée",
+          details: {
+            participant: `${principale.prenom || ""} ${principale.nom || ""}`.trim(),
+            champs: changementsPrincipale,
+          },
+        }).catch((e) => console.warn("[JOURNAL] ligne:", e.message));
+      }
+    }
+
     res.json({ ...principale, fiches_corrigees: apres.length });
   } catch (err) {
     console.error("[PARTICIPANT MODIFIER]", err);

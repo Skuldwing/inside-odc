@@ -214,6 +214,15 @@ body {
     @apply absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-orange-400 to-orange-600 transition-all duration-300;
   }
 
+  /* Rejetée ou signalée par ODC : la carte passe au rouge tant que le
+     partenaire n'a pas corrigé. Corrigée, elle retrouve l'orange. */
+  .activity-card-rouge {
+    @apply border-red-200 bg-red-50/40;
+  }
+  .activity-card-rouge .activity-card-accent {
+    @apply from-red-400 to-red-600;
+  }
+
   /* En-tête sticky : une ligne orange en bas rappelle l'identité Sonatel. */
   .header-accent {
     @apply border-b-2 border-orange-500;

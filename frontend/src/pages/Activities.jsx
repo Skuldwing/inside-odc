@@ -317,6 +317,10 @@ export default function Activities({
           reliability_score:
             a.reliability_score != null ? Number(a.reliability_score) : null,
           reliability_status: a.reliability_status || null,
+          /* Rejet ou signalement, et correction en attente : la couleur de la
+             carte en dépend. */
+          validation_type: a.validation_type || null,
+          corrigee_le: a.corrigee_le || null,
           status: statusValue,
           statusLabel:
             statusValue === "completed"
@@ -513,6 +517,13 @@ export default function Activities({
     const minuterie = setTimeout(() => window.scrollTo(0, y), 250);
     return () => clearTimeout(minuterie);
   }, [loading, activities]);
+
+  /* Une activité signalée ou rejetée par ODC — ou corrigée et en attente de
+     la revue — ne se supprime pas côté partenaire : ce serait effacer le
+     commentaire d'ODC avec elle. Il la corrige ; un administrateur peut la
+     supprimer. */
+  const peutSupprimer = (a) =>
+    role === "admin" || !(a.reliability_status === "rejetee" || a.corrigee_le);
 
   /* Ouvrir une fiche : la liste retient où l'on en est. */
   const ouvrirFiche = (activity) => {
@@ -1618,7 +1629,7 @@ export default function Activities({
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
                   onEdit={() => openEdit(activity)}
-                  onDelete={() => handleDelete(activity.id)}
+                  onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                 />
               ))}
             </div>
@@ -1687,7 +1698,7 @@ export default function Activities({
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
                   onEdit={() => openEdit(activity)}
-                  onDelete={() => handleDelete(activity.id)}
+                  onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                   onQrCode={() => setQrActivity(activity)}
                   onExport={() => handleExportActivity(activity)}
                   onDownloadReport={() => handlePreviewReport(activity.id)}
@@ -4492,7 +4503,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className="activity-card flex h-full flex-col gap-2 p-3 pl-4">
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.reliability_status === "rejetee" ? "activity-card-rouge" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4562,13 +4573,15 @@ function ActivityGridCard({
               >
                 <Pencil className="w-4 h-4" />
               </button>
-              <button
-                className="icon-btn icon-btn-danger"
-                onClick={onDelete}
-                title="Supprimer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {onDelete && (
+                <button
+                  className="icon-btn icon-btn-danger"
+                  onClick={onDelete}
+                  title="Supprimer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -4609,7 +4622,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.reliability_status === "rejetee" ? "activity-card-rouge" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
@@ -4712,6 +4725,8 @@ function ActivityCard({
             {activity.reliability_status && (
               <StatutValidation
                 statut={activity.reliability_status}
+                type={activity.validation_type}
+                corrigeeLe={activity.corrigee_le}
                 score={activity.reliability_score}
                 admin={isAdminCarte}
               />
@@ -4832,13 +4847,15 @@ function ActivityCard({
                 <button className="icon-btn" onClick={onEdit} title="Modifier">
                   <Pencil className="w-4 h-4" />
                 </button>
-                <button
-                  className="icon-btn icon-btn-danger"
-                  onClick={onDelete}
-                  title="Supprimer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {onDelete && (
+                  <button
+                    className="icon-btn icon-btn-danger"
+                    onClick={onDelete}
+                    title="Supprimer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </>
             )}
           </div>

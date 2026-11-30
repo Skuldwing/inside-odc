@@ -7,6 +7,7 @@ const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
 const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability } = require("../services/reliability");
+const { apresModification } = require("../services/journalActivite");
 
 const { repetitionsDans } = require("../services/nomsDoublons");
 const { construireModeleListePresence } = require("../services/modeleListePresence");
@@ -1058,6 +1059,12 @@ router.post("/participants/:activityId", authMiddleware, upload.single("file"), 
       fiches_creees: stats.fichesCreees,
     });
     await computeAndStoreReliability(activityId).catch((e) => console.warn("Reliability:", e.message));
+    /* Une liste importée est une modification de l'activité — et, sur une
+       activité rejetée ou signalée, la correction attendue. */
+    await apresModification(req, activityId, {
+      resume: "liste de présences importée",
+      details: { lignes: rows.length, inscriptions_ajoutees: stats.imported, fiches_creees: stats.fichesCreees },
+    }).catch((e) => console.warn("[JOURNAL] import:", e.message));
 
     res.json({
       message: "Import termine avec succes",
@@ -1159,6 +1166,12 @@ router.post("/direct/:activityId", authMiddleware, upload.single("file"), async 
       participants_importes: stats.imported,
     });
     await computeAndStoreReliability(activityId).catch((e) => console.warn("Reliability:", e.message));
+    /* Une liste importée est une modification de l'activité — et, sur une
+       activité rejetée ou signalée, la correction attendue. */
+    await apresModification(req, activityId, {
+      resume: "liste de présences importée",
+      details: { lignes: rows.length, inscriptions_ajoutees: stats.imported, fiches_creees: stats.fichesCreees },
+    }).catch((e) => console.warn("[JOURNAL] import:", e.message));
 
     res.json({
       message: "Import termine avec succes",

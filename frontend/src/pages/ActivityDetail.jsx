@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Copy,
   CheckCircle2,
+  XCircle,
   ShieldCheck,
   Mail,
   Phone,
@@ -252,6 +253,183 @@ function VerificationDoublonsListe({ activityId, onCorrige }) {
   );
 }
 
+const TYPES_JOURNAL = {
+  signalement: { libelle: "Signalée par ODC", cls: "border-red-200 bg-red-50 text-red-800" },
+  rejet: { libelle: "Rejetée par ODC", cls: "border-red-200 bg-red-50 text-red-800" },
+  validation: { libelle: "Validée par ODC", cls: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+  annulation: { libelle: "Décision annulée", cls: "border-slate-200 bg-slate-50 text-slate-700" },
+  correction: { libelle: "Corrigée — renvoyée en validation", cls: "border-amber-200 bg-amber-50 text-amber-900" },
+  modification: { libelle: "Modification", cls: "border-slate-200 bg-white text-slate-700" },
+};
+const ROLES_JOURNAL = { admin: "ODC", partner: "partenaire", coach: "coach" };
+const CHAMPS_LISIBLES = {
+  titre: "Titre", description: "Description", date: "Date", date_fin: "Date de fin", lieu: "Lieu",
+  mode: "Modalité", duree_heures: "Durée (h)", dispositif: "Dispositif", partenaire: "Partenaire",
+  effectif_estime: "Effectif estimé", nom: "Nom", prenom: "Prénom", email: "Email", telephone: "Téléphone",
+  genre: "Genre", age_range: "Tranche d'âge", statut: "Statut", structure: "Structure",
+};
+const valeurLisible = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
+
+/**
+ * Les décisions d'ODC sur une activité : valider, signaler (une remarque à
+ * corriger) ou rejeter. Les deux dernières demandent un commentaire, que le
+ * partenaire lira sur sa fiche sans pouvoir l'effacer.
+ */
+function DecisionOdc({ statut, decision, setDecision, commentaire, setCommentaire, enCours, onDecider }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-auto text-xs font-semibold uppercase tracking-wide text-slate-500">Décision ODC</span>
+        {statut !== "validee" && (
+          <button
+            type="button"
+            onClick={() => onDecider("validate")}
+            disabled={enCours}
+            className="btn border border-emerald-300 bg-emerald-50 text-xs text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" /> Valider
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setDecision(decision === "signal" ? null : "signal")}
+          disabled={enCours}
+          aria-pressed={decision === "signal"}
+          className="btn border border-amber-300 bg-amber-50 text-xs text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+        >
+          <AlertTriangle className="h-3.5 w-3.5" /> Signaler
+        </button>
+        <button
+          type="button"
+          onClick={() => setDecision(decision === "reject" ? null : "reject")}
+          disabled={enCours}
+          aria-pressed={decision === "reject"}
+          className="btn border border-red-300 bg-red-50 text-xs text-red-800 hover:bg-red-100 disabled:opacity-60"
+        >
+          <XCircle className="h-3.5 w-3.5" /> Rejeter
+        </button>
+      </div>
+      {decision && (
+        <div className="mt-3 space-y-2">
+          <label htmlFor="commentaire-odc" className="text-xs font-semibold text-slate-600">
+            {decision === "signal"
+              ? "Ce que le partenaire doit corriger"
+              : "Pourquoi la déclaration est rejetée"}
+          </label>
+          <textarea
+            id="commentaire-odc"
+            className="input min-h-20 text-sm"
+            value={commentaire}
+            onChange={(e) => setCommentaire(e.target.value)}
+            placeholder={decision === "signal" ? "Ex : il manque le rapport et la feuille d'émargement signée." : "Ex : la liste ne correspond pas à la séance déclarée."}
+          />
+          <p className="text-xs text-slate-500">
+            Le partenaire verra ce commentaire sur sa fiche, sans pouvoir l&apos;effacer. L&apos;activité passe en
+            rouge ; sa première correction la remettra en attente de validation.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => onDecider(decision, commentaire.trim())}
+              disabled={!commentaire.trim() || enCours}
+              className={`btn text-sm text-white disabled:opacity-50 ${decision === "signal" ? "bg-amber-600 hover:bg-amber-700" : "bg-red-600 hover:bg-red-700"}`}
+            >
+              {decision === "signal" ? "Signaler au partenaire" : "Rejeter la déclaration"}
+            </button>
+            <button type="button" onClick={() => setDecision(null)} className="btn-ghost border border-slate-200 text-sm">
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * L'historique d'une activité, pour les administrateurs : chaque décision
+ * d'ODC avec son commentaire, chaque modification avec son auteur et, quand
+ * on le sait, ce qu'il y avait avant et ce qu'il y a après.
+ */
+function HistoriqueActivite({ activityId, version }) {
+  const [evenements, setEvenements] = useState(null);
+  const [ouvert, setOuvert] = useState(false);
+  useEffect(() => {
+    let annule = false;
+    api
+      .get(`/activities/${activityId}/journal`)
+      .then((r) => { if (!annule) setEvenements(r.data?.evenements || []); })
+      .catch(() => { if (!annule) setEvenements([]); });
+    return () => { annule = true; };
+  }, [activityId, version]);
+
+  if (!evenements?.length) return null;
+  const derniers = ouvert ? evenements : evenements.slice(0, 3);
+  const corrections = evenements.filter((e) => e.type === "correction").length;
+
+  return (
+    <div className="card space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm font-semibold text-slate-900">
+          Historique de l&apos;activité
+          <span className="ml-2 text-xs font-normal text-slate-500">
+            {evenements.length} événement{evenements.length > 1 ? "s" : ""}
+            {corrections ? ` · ${corrections} correction${corrections > 1 ? "s" : ""} du partenaire` : ""}
+          </span>
+        </p>
+        {evenements.length > 3 && (
+          <button type="button" onClick={() => setOuvert((v) => !v)} className="text-xs font-medium text-orange-700 hover:underline">
+            {ouvert ? "Réduire" : `Tout afficher (${evenements.length})`}
+          </button>
+        )}
+      </div>
+      <ol className="space-y-2">
+        {derniers.map((e) => {
+          const t = TYPES_JOURNAL[e.type] || TYPES_JOURNAL.modification;
+          const champs = e.details?.champs || null;
+          return (
+            <li key={e.id} className={`rounded-lg border px-3 py-2 text-xs ${t.cls}`}>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="font-semibold">{t.libelle}</span>
+                <span className="opacity-80">
+                  {formatDateTime(e.cree_le)}
+                  {e.auteur_nom ? ` · ${e.auteur_nom}` : ""}
+                  {e.auteur_role ? ` (${ROLES_JOURNAL[e.auteur_role] || e.auteur_role})` : ""}
+                </span>
+              </div>
+              {e.commentaire && (
+                <p className={`mt-1 ${["signalement", "rejet", "validation", "annulation"].includes(e.type) ? "whitespace-pre-line font-medium" : ""}`}>
+                  {["signalement", "rejet"].includes(e.type) ? `« ${e.commentaire} »` : e.commentaire}
+                </p>
+              )}
+              {e.details?.participant && <p className="mt-0.5">Participant : {e.details.participant}</p>}
+              {e.details?.fichier && <p className="mt-0.5">Fichier : {e.details.fichier}</p>}
+              {e.details?.lignes != null && (
+                <p className="mt-0.5">
+                  {e.details.lignes} ligne{e.details.lignes > 1 ? "s" : ""} lue{e.details.lignes > 1 ? "s" : ""},{" "}
+                  {e.details.inscriptions_ajoutees ?? 0} inscription{(e.details.inscriptions_ajoutees ?? 0) > 1 ? "s" : ""} ajoutée
+                  {(e.details.inscriptions_ajoutees ?? 0) > 1 ? "s" : ""}
+                </p>
+              )}
+              {champs && (
+                <ul className="mt-1 space-y-0.5">
+                  {Object.entries(champs).map(([champ, v]) => (
+                    <li key={champ}>
+                      <span className="font-medium">{CHAMPS_LISIBLES[champ] || champ}</span> :{" "}
+                      <span className="line-through opacity-70">{valeurLisible(v?.avant)}</span> →{" "}
+                      <span className="font-medium">{valeurLisible(v?.apres)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 export default function ActivityDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -378,23 +556,28 @@ export default function ActivityDetail() {
   const photosList = data?.photos || [];
 
   /* Une déclaration rejetée revient dans la file une fois corrigée. */
-  const [renvoiEnCours, setRenvoiEnCours] = useState(false);
-  const renvoyerPourValidation = async () => {
-    const ok = await confirm({
-      title: "Renvoyer pour validation ?",
-      body: "L'activité repassera « en attente de validation » et un administrateur ODC la reverra.",
-      confirmLabel: "Renvoyer",
-    });
-    if (!ok) return;
-    setRenvoiEnCours(true);
+  /* Décision d'ODC prise depuis la fiche (administrateurs). Signaler et
+     rejeter demandent un commentaire : c'est lui que le partenaire lira, et
+     qu'il ne pourra pas effacer. */
+  const [decision, setDecision] = useState(null); // null | "signal" | "reject"
+  const [commentaireDecision, setCommentaireDecision] = useState("");
+  const [decisionEnCours, setDecisionEnCours] = useState(false);
+  const [journalVersion, setJournalVersion] = useState(0);
+  const decider = async (chemin, motif) => {
+    setDecisionEnCours(true);
     try {
-      await api.post(`/activities/${id}/resoumettre`);
-      toast.success("Activité renvoyée pour validation.");
+      await api.patch(`/reliability/${id}/${chemin}`, motif ? { motif } : {});
+      toast.success(
+        chemin === "validate" ? "Activité validée." : chemin === "signal" ? "Activité signalée au partenaire." : "Activité rejetée.",
+      );
+      setDecision(null);
+      setCommentaireDecision("");
+      setJournalVersion((v) => v + 1);
       await fetchDetail();
     } catch (err) {
-      toast.error(err?.response?.data?.error || "Impossible de renvoyer l'activité.");
+      toast.error(err?.response?.data?.error || "La décision n'a pas pu être enregistrée.");
     } finally {
-      setRenvoiEnCours(false);
+      setDecisionEnCours(false);
     }
   };
 
@@ -641,7 +824,9 @@ export default function ActivityDetail() {
 
     setEnregistrementLigne(true);
     try {
-      const res = await api.patch(`/participants/${p.id}`, modifies);
+      /* L'activité est jointe : la correction entre à son journal, et
+         remet en attente une activité rejetée ou signalée. */
+      const res = await api.patch(`/participants/${p.id}`, { ...modifies, activite_id: Number(id) });
       /* Mise à jour sur place plutôt qu'un rechargement complet : la page
          porte aussi les photos, le formulaire et les statistiques, et rien de
          tout cela n'a changé. */
@@ -1074,6 +1259,8 @@ export default function ActivityDetail() {
               {activity.reliability_status && (
                 <StatutValidation
                   statut={activity.reliability_status}
+                  type={activity.validation_type}
+                  corrigeeLe={activity.corrigee_le}
                   score={activity.reliability_score}
                   admin={isAdmin}
                 />
@@ -1091,34 +1278,73 @@ export default function ActivityDetail() {
               </p>
             )}
 
+            {/* Rouge : rejetée ou signalée par ODC. Le partenaire voit le
+                commentaire, ne peut pas l'effacer, et ne peut que corriger :
+                sa première correction remet l'activité en attente. */}
             {activity.reliability_status === "rejetee" && (
-              <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 text-sm text-red-800">
-                  <p className="font-semibold">Déclaration rejetée par ODC</p>
-                  {activity.validation_motif && <p className="mt-0.5 text-red-700">{activity.validation_motif}</p>}
-                  {!isAdmin && !enLecture && (
-                    <p className="mt-0.5 text-xs text-red-700/80">
-                      Corrigez ce qui est demandé, puis renvoyez-la : un administrateur la reverra.
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {activity.validation_type === "signalement" ? "Activité signalée par ODC" : "Déclaration rejetée par ODC"}
+                      {(activity.validation_le || activity.commentaire_odc_le) && (
+                        <span className="font-normal text-red-700/80">
+                          {" "}— le {formatDate(activity.validation_le || activity.commentaire_odc_le)}
+                        </span>
+                      )}
                     </p>
+                    {activity.validation_motif && (
+                      <p className="mt-1 whitespace-pre-line rounded-lg bg-white/70 px-2.5 py-1.5 text-red-800">
+                        {activity.validation_motif}
+                      </p>
+                    )}
+                    {!isAdmin && !enLecture && (
+                      <p className="mt-1.5 text-xs text-red-700/90">
+                        Corrigez ce qui est demandé : modifiez l&apos;activité, complétez la liste de présences ou
+                        joignez le rapport. Dès votre première correction, elle repasse en attente de validation et
+                        un administrateur ODC la reverra.
+                      </p>
+                    )}
+                  </div>
+                  {isAdmin && (
+                    <Link to="/fiabilite" className="shrink-0 text-sm font-medium text-red-700 hover:underline">
+                      Revoir dans Fiabilité
+                    </Link>
                   )}
                 </div>
-                {!isAdmin && !enLecture && (
-                  <button
-                    type="button"
-                    onClick={renvoyerPourValidation}
-                    disabled={renvoiEnCours}
-                    className="btn shrink-0 border border-red-300 bg-white text-sm text-red-700 hover:bg-red-100 disabled:opacity-60"
-                  >
-                    {renvoiEnCours ? <RefreshCw className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-                    Renvoyer pour validation
-                  </button>
-                )}
-                {isAdmin && (
-                  <Link to="/fiabilite" className="shrink-0 text-sm font-medium text-red-700 hover:underline">
-                    Revoir dans Fiabilité
-                  </Link>
+              </div>
+            )}
+
+            {/* Orange : corrigée par le partenaire, en attente de la revue. Le
+                commentaire d'ODC reste lisible jusqu'à la décision. */}
+            {activity.reliability_status === "a_verifier" && activity.corrigee_le && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-semibold">
+                  Corrigée le {formatDate(activity.corrigee_le)} — en attente de validation par ODC
+                </p>
+                {activity.validation_motif && (
+                  <p className="mt-1 text-amber-800">
+                    {activity.validation_type === "signalement" ? "Signalement" : "Rejet"} d&apos;ODC
+                    {(activity.validation_le || activity.commentaire_odc_le)
+                      ? ` du ${formatDate(activity.validation_le || activity.commentaire_odc_le)}`
+                      : ""}{" "}
+                    : « {activity.validation_motif} »
+                  </p>
                 )}
               </div>
+            )}
+
+            {/* Administrateurs : la décision, depuis la fiche. */}
+            {isAdmin && (
+              <DecisionOdc
+                statut={activity.reliability_status}
+                decision={decision}
+                setDecision={setDecision}
+                commentaire={commentaireDecision}
+                setCommentaire={setCommentaireDecision}
+                enCours={decisionEnCours}
+                onDecider={decider}
+              />
             )}
 
             {activity.description && (
@@ -1342,6 +1568,10 @@ export default function ActivityDetail() {
       {/* TAB 1: LISTE DES PRÉSENCES */}
       {activeTab === "presences" && (
         <div className="space-y-4">
+          {/* Administrateurs : l'historique des décisions et des
+              modifications de l'activité. */}
+          {isAdmin && <HistoriqueActivite activityId={id} version={journalVersion} />}
+
           {/* Administrateurs : la vérification des doublons de l'import,
               rejouée sur une liste déjà en place. */}
           {isAdmin && participants.length > 1 && (

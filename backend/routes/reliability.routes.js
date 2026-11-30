@@ -6,13 +6,16 @@ const { logAudit } = require("../services/audit");
 const { getReliabilityThreshold, setReliabilityThreshold, computeAndStoreReliability } = require("../services/reliability");
 const { validationPrete } = require("../migrations/validationActivites");
 const { controlerActivites } = require("../services/controlesActivite");
+const { journalPret } = require("../migrations/journalActivite");
+const { consigner } = require("../services/journalActivite");
 
 const router = express.Router();
 
 router.use(authMiddleware, requireAdmin);
 /* Les colonnes de validation peuvent manquer juste après un déploiement. */
 router.use((req, res, next) => {
-  validationPrete().then(() => next(), (err) => {
+  /* Le journal suppose la validation : l'attendre suffit pour les deux. */
+  journalPret().then(() => next(), (err) => {
     console.error("[fiabilité] schéma de validation :", err.message);
     res.status(503).json({ error: "Mise à jour en cours, réessayez dans un instant." });
   });
@@ -43,6 +46,7 @@ router.get("/queue", async (req, res) => {
              a.reliability_score, a.reliability_status, a.reliability_manual_override,
              a.reliability_details, a.duplicate_of, dup.title AS duplicate_of_title,
              a.validation_origine, a.validation_le, a.validation_effectif, a.validation_motif,
+             a.validation_type, a.corrigee_le,
              uv.full_name AS validation_par_nom, ud.full_name AS declare_par_nom, ud.role AS declare_par_role,
              p.name AS partner_name, u.full_name AS coach_name,
              COALESCE(ap.participants_count, 0)::int AS participants_count
@@ -57,7 +61,7 @@ router.get("/queue", async (req, res) => {
         FROM activity_participants GROUP BY activity_id
       ) ap ON ap.activity_id = a.id
       ${where}
-      ORDER BY (a.validation_origine IN ('reouverte', 'resoumise')) DESC NULLS LAST, a.activity_date DESC, a.id DESC
+      ORDER BY (a.validation_origine IN ('reouverte', 'resoumise', 'corrigee')) DESC NULLS LAST, a.activity_date DESC, a.id DESC
       LIMIT ${limite} OFFSET ${decalage}
       `,
       params
@@ -107,15 +111,31 @@ router.get("/:id/participants", async (req, res) => {
   }
 });
 
-/* ===== DÉCIDER : VALIDER OU REJETER =====
+/* ===== DÉCIDER : VALIDER, SIGNALER OU REJETER =====
    La décision porte la liste telle qu'elle est à cet instant : son effectif
-   est noté, et si elle s'allonge ensuite, l'activité revient « à vérifier ». */
-async function decider(req, res, statut) {
+   est noté, et si elle s'allonge ensuite, l'activité revient « à vérifier ».
+
+   Signaler et rejeter demandent tous deux un commentaire, et mettent tous deux
+   l'activité en rouge : elle attend une correction du partenaire. Le
+   signalement est une remarque (« il manque le rapport »), le rejet un refus
+   de la déclaration telle quelle. Le statut est le même — « rejetee » —, la
+   nature est dans « validation_type ».
+
+   Chaque décision entre au journal de l'activité, commentaire compris : il ne
+   s'efface plus, même quand l'activité est corrigée puis validée. */
+async function decider(req, res, statut, type = null) {
   const { id } = req.params;
+  await journalPret();
   const motif = typeof req.body?.motif === "string" ? req.body.motif.trim().slice(0, 1000) : "";
   if (statut === "rejetee" && !motif) {
-    return res.status(400).json({ error: "Indiquez au partenaire ce qui ne va pas." });
+    return res.status(400).json({
+      error: type === "signalement"
+        ? "Dites au partenaire ce qu'il doit corriger."
+        : "Indiquez au partenaire ce qui ne va pas.",
+    });
   }
+  const { rows: [avant] } = await pool.query("SELECT reliability_status FROM activities WHERE id = $1", [id]);
+  if (!avant) return res.status(404).json({ error: "Activité introuvable" });
   const result = await pool.query(
     `UPDATE activities a
         SET reliability_status = $1,
@@ -124,15 +144,28 @@ async function decider(req, res, statut) {
             validation_par = $2,
             validation_le = NOW(),
             validation_motif = $3,
+            validation_type = $5,
+            corrigee_le = NULL,
             validation_effectif = (SELECT COUNT(*) FROM activity_participants ap
                                     WHERE ap.activity_id = a.id)
       WHERE a.id = $4
       RETURNING a.id, a.title, a.validation_effectif`,
-    [statut, req.user.id, statut === "rejetee" ? motif : null, id]
+    [statut, req.user.id, statut === "rejetee" ? motif : null, id, statut === "rejetee" ? type || "rejet" : null]
   );
   if (!result.rows.length) return res.status(404).json({ error: "Activité introuvable" });
+  const typeJournal = statut === "validee" ? "validation" : type || "rejet";
+  await consigner(req, {
+    activityId: Number(id),
+    type: typeJournal,
+    commentaire: statut === "rejetee" ? motif : (motif || null),
+    details: { effectif: result.rows[0].validation_effectif },
+    statutAvant: avant.reliability_status,
+    statutApres: statut,
+  });
   logAudit(req, "UPDATE", "activities", id, result.rows[0].title, {
-    action: statut === "validee" ? "reliability_validate_manual" : "reliability_reject_manual",
+    action: statut === "validee"
+      ? "reliability_validate_manual"
+      : type === "signalement" ? "reliability_signal_manual" : "reliability_reject_manual",
     effectif: result.rows[0].validation_effectif,
     motif: statut === "rejetee" ? motif : undefined,
   });
@@ -150,7 +183,17 @@ router.patch("/:id/validate", async (req, res) => {
 
 router.patch("/:id/reject", async (req, res) => {
   try {
-    await decider(req, res, "rejetee");
+    await decider(req, res, "rejetee", "rejet");
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Signaler : une remarque à corriger, avec un commentaire obligatoire. */
+router.patch("/:id/signal", async (req, res) => {
+  try {
+    await decider(req, res, "rejetee", "signalement");
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur" });
@@ -168,12 +211,18 @@ router.patch("/:id/reset", async (req, res) => {
           SET reliability_manual_override = FALSE,
               reliability_status = 'a_verifier',
               validation_origine = NULL, validation_par = NULL, validation_le = NULL,
-              validation_effectif = NULL, validation_motif = NULL
+              validation_effectif = NULL, validation_motif = NULL,
+              validation_type = NULL, corrigee_le = NULL
         WHERE id = $1 RETURNING id, title`,
       [id]
     );
     if (!result.rows.length) return res.status(404).json({ error: "Activité introuvable" });
     await computeAndStoreReliability(id);
+    await consigner(req, {
+      activityId: Number(id),
+      type: "annulation",
+      commentaire: "Décision d'ODC annulée : l'activité revient à son état de départ.",
+    });
 
     logAudit(req, "UPDATE", "activities", id, result.rows[0].title, {
       action: "reliability_reset",

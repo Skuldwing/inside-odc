@@ -169,6 +169,20 @@ function Origine({ a }) {
       </p>
     );
   }
+  if (a.validation_origine === "corrigee") {
+    return (
+      <p className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+        <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Corrigée par le partenaire{a.corrigee_le ? ` le ${dateFr(a.corrigee_le)}` : ""}</strong>
+          {a.validation_motif ? (
+            <> — {a.validation_type === "signalement" ? "signalement" : "rejet"} précédent : « {a.validation_motif} »</>
+          ) : null}
+          . Le détail des corrections est dans l&apos;historique de l&apos;activité.
+        </span>
+      </p>
+    );
+  }
   if (a.validation_origine === "resoumise") {
     return (
       <p className="flex items-start gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-800">
@@ -187,7 +201,7 @@ function Origine({ a }) {
   if (a.validation_origine === "historique") texte = "Validée automatiquement par l'ancien système, avant la validation par un administrateur.";
   else if (a.validation_origine === "odc") texte = "Déclarée par un administrateur ODC : validée d'office.";
   else if (a.reliability_status === "validee") texte = `Validée${qui}${quand}${a.validation_effectif != null ? `, sur ${a.validation_effectif} participant${a.validation_effectif > 1 ? "s" : ""}` : ""}.`;
-  else if (a.reliability_status === "rejetee") texte = `Rejetée${qui}${quand}${a.validation_motif ? ` — « ${a.validation_motif} »` : ""}.`;
+  else if (a.reliability_status === "rejetee") texte = `${a.validation_type === "signalement" ? "Signalée" : "Rejetée"}${qui}${quand}${a.validation_motif ? ` — « ${a.validation_motif} »` : ""}. En attente d'une correction du partenaire.`;
   return texte ? <p className="text-xs text-slate-500">{texte}</p> : null;
 }
 
@@ -235,7 +249,7 @@ function Controles({ controles }) {
   );
 }
 
-function ActivityRow({ a, onValider, onRejeter, onAnnuler, busy }) {
+function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
   const [detail, setDetail] = useState(false);
   const [liste, setListe] = useState(false);
   const alertes = a.controles?.alertes || [];
@@ -251,7 +265,7 @@ function ActivityRow({ a, onValider, onRejeter, onAnnuler, busy }) {
             <Link to={`/activities/${a.id}`} state={retourVers("/fiabilite", "Retour à la fiabilité")} className="font-semibold text-slate-900 hover:text-orange-700 hover:underline">
               {a.title}
             </Link>
-            <StatutValidation statut={a.reliability_status} score={a.reliability_score} admin />
+            <StatutValidation statut={a.reliability_status} type={a.validation_type} corrigeeLe={a.corrigee_le} score={a.reliability_score} admin />
             {nbAlertes > 0 && (
               <span className="badge border-red-200 bg-red-50 text-xs text-red-700">
                 {nbAlertes} alerte{nbAlertes > 1 ? "s" : ""}
@@ -282,6 +296,15 @@ function ActivityRow({ a, onValider, onRejeter, onAnnuler, busy }) {
               >
                 <CheckCircle2 className="h-4 w-4" />
                 Valider
+              </button>
+              <button
+                type="button"
+                onClick={() => onSignaler(a)}
+                disabled={busy}
+                className="btn border border-amber-300 bg-white text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+              >
+                <AlertTriangle className="h-4 w-4" />
+                Signaler
               </button>
               <button
                 type="button"
@@ -349,7 +372,10 @@ function Validation() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
-  const [rejet, setRejet] = useState(null); /* activité en cours de rejet */
+  const [rejet, setRejet] = useState(null); /* activité en cours de rejet ou de signalement */
+  /* « reject » ou « signal » : les deux demandent un commentaire que le
+     partenaire lira sans pouvoir l'effacer. */
+  const [modeRemarque, setModeRemarque] = useState("reject");
   const [motif, setMotif] = useState("");
 
   const charger = useCallback(async (decalage = 0) => {
@@ -384,7 +410,10 @@ function Validation() {
 
   const confirmerRejet = async () => {
     if (!motif.trim() || !rejet) return;
-    const ok = await agir(rejet, "reject", { motif: motif.trim() }, `« ${rejet.title} » rejetée.`);
+    const ok = await agir(
+      rejet, modeRemarque, { motif: motif.trim() },
+      modeRemarque === "signal" ? `« ${rejet.title} » signalée au partenaire.` : `« ${rejet.title} » rejetée.`,
+    );
     if (ok) { setRejet(null); setMotif(""); }
   };
 
@@ -438,7 +467,8 @@ function Validation() {
             a={a}
             busy={busyId === a.id}
             onValider={(x) => agir(x, "validate", {}, `« ${x.title} » validée.`)}
-            onRejeter={(x) => { setRejet(x); setMotif(""); }}
+            onSignaler={(x) => { setModeRemarque("signal"); setRejet(x); setMotif(""); }}
+            onRejeter={(x) => { setModeRemarque("reject"); setRejet(x); setMotif(""); }}
             onAnnuler={(x) => agir(x, "reset", {}, "Décision annulée.")}
           />
         ))}
@@ -457,27 +487,28 @@ function Validation() {
       <Modal
         open={Boolean(rejet)}
         onClose={() => setRejet(null)}
-        title="Rejeter la déclaration"
+        title={modeRemarque === "signal" ? "Signaler au partenaire" : "Rejeter la déclaration"}
         footer={
           <div className="flex justify-end gap-2">
             <button type="button" className="btn btn-ghost border" onClick={() => setRejet(null)}>Annuler</button>
             <button
               type="button"
-              className="btn bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+              className={`btn text-white disabled:opacity-50 ${modeRemarque === "signal" ? "bg-amber-600 hover:bg-amber-700" : "bg-red-600 hover:bg-red-700"}`}
               disabled={!motif.trim() || busyId === rejet?.id}
               onClick={confirmerRejet}
             >
-              Rejeter
+              {modeRemarque === "signal" ? "Signaler" : "Rejeter"}
             </button>
           </div>
         }
       >
         <div className="space-y-2">
           <p className="text-sm text-slate-600">
-            « {rejet?.title} » — le partenaire verra ce motif sur son activité, et pourra la renvoyer une fois corrigée.
+            « {rejet?.title} » — le partenaire verra ce commentaire sur son activité, sans pouvoir l&apos;effacer.
+            L&apos;activité passe en rouge ; sa première correction la remettra en attente de validation.
           </p>
           <label htmlFor="motif-rejet" className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Ce qui ne va pas
+            {modeRemarque === "signal" ? "Ce qu'il faut corriger" : "Ce qui ne va pas"}
           </label>
           <textarea
             id="motif-rejet"
