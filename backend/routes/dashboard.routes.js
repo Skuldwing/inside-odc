@@ -349,12 +349,23 @@ router.get("/summary", authMiddleware, async (req, res) => {
         FROM participants
         WHERE id IN (SELECT participant_id FROM scoped_participants)
       ),
+      /* « Sans partenaire » : ni partenaire sur l'activité, ni coach rattaché à
+         un partenaire. L'activité d'un coach compte pour le partenaire de ce
+         coach partout ailleurs ; la déclarer « sans partenaire » ici gonflait
+         le pourcentage d'activités qui n'en manquaient pas. De même, le coach
+         tient lieu de dispositif dans les répartitions.
+         Le filtre de genre porte sur les participants : il se lit ici comme
+         « l'activité a au moins un participant de ce genre ». */
       activity_stats AS (
         SELECT COUNT(*)::int AS total,
-               COUNT(*) FILTER (WHERE device_id IS NULL)::int AS missing_device,
-               COUNT(*) FILTER (WHERE partner_id IS NULL)::int AS missing_partner
+               COUNT(*) FILTER (WHERE a.device_id IS NULL AND a.coach_id IS NULL)::int AS missing_device,
+               COUNT(*) FILTER (WHERE a.partner_id IS NULL AND uc_q.partner_id IS NULL)::int AS missing_partner
         FROM activities a
-        WHERE ${where}
+        LEFT JOIN users uc_q ON uc_q.id = a.coach_id
+        WHERE ${where.replace(
+          / AND part\.genre = \$(\d+)/,
+          " AND EXISTS (SELECT 1 FROM activity_participants apg JOIN participants part ON part.id = apg.participant_id WHERE apg.activity_id = a.id AND part.genre = $$$1)"
+        )}
       )
       SELECT
         participant_stats.total AS participants_total,
@@ -576,6 +587,11 @@ router.get("/summary", authMiddleware, async (req, res) => {
               (dq.missing_partner / dq.activities_total) * 100
             )
           : 0,
+      /* Les nombres, pour que l'écran puisse dire « 12 activités » et mener
+         à leur liste. */
+      activities_total: dq.activities_total,
+      activities_missing_device: dq.missing_device,
+      activities_missing_partner: dq.missing_partner,
     };
 
     const partnersActive =
