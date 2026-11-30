@@ -14,6 +14,7 @@ const { validationPrete } = require("../migrations/validationActivites");
 const { ensureCoachDevicesSchema, tableAbsente } = require("../migrations/coachDevices");
 const { ensureActivityTasksSchema } = require("../migrations/activityTasks");
 const { ensureActivityAttentionSchema } = require("../migrations/activityAttention");
+const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule");
 const { ensureAttestationsEnvoyees } = require("../migrations/attestationsEnvoyees");
 const { ensureEmargementPartenaire } = require("../migrations/emargementPartenaire");
 const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
@@ -28,7 +29,7 @@ const router = express.Router();
 /* Le schéma doit être prêt avant les lectures de liste et de fiche, même si
    un premier appel arrive pendant le démarrage du serveur. */
 router.use((req, res, next) => {
-  ensureActivityAttentionSchema()
+  Promise.all([ensureActivityAttentionSchema(), ensureActivityScheduleSchema()])
     .then(() => next())
     .catch((err) => {
       console.error("[ACTIVITY ATTENTION SCHEMA]", err);
@@ -64,7 +65,7 @@ const photoUpload = multer({
 const ACTIVITY_RETURNING = `
   id, title, description, activity_date, duration_hours, location,
   device_id, partner_id, created_by, created_at, participants_manual,
-  date_fin, coach_id, report_filename, mode, reliability_score,
+  date_fin, start_time, end_time, coach_id, report_filename, mode, reliability_score,
   reliability_status, reliability_details, reliability_manual_override,
   duplicate_of, form_id, emargement_ferme_manuellement, list_export_name,
   needs_attention, attention_comment
@@ -73,7 +74,7 @@ const ACTIVITY_RETURNING = `
 const ACTIVITY_COLUMNS = `
   a.id, a.title, a.description, a.activity_date, a.duration_hours, a.location,
   a.device_id, a.partner_id, a.created_by, a.created_at, a.participants_manual,
-  a.date_fin, a.coach_id, a.report_filename, a.mode, a.reliability_score,
+  a.date_fin, a.start_time, a.end_time, a.coach_id, a.report_filename, a.mode, a.reliability_score,
   a.reliability_status, a.reliability_details, a.reliability_manual_override,
   a.duplicate_of, a.form_id, a.emargement_ferme_manuellement, a.list_export_name,
   a.needs_attention, a.attention_comment,
@@ -290,6 +291,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
       description,
       activity_date,
       date_fin,
+      start_time,
+      end_time,
       duration_hours,
       location,
       device_id,
@@ -299,6 +302,9 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
 
     if (!title || !activity_date) {
       return res.status(400).json({ error: "Titre et date requis" });
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end_time || "") || end_time <= start_time) {
+      return res.status(400).json({ error: "Les heures de début et de fin sont obligatoires. L'heure de fin doit être après l'heure de début." });
     }
 
     let resolvedPartnerId = partner_id || null;
@@ -322,8 +328,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
     const result = await pool.query(
       `
       INSERT INTO activities
-      (title, description, activity_date, date_fin, duration_hours, location, device_id, partner_id, created_by, participants_manual, coach_id, mode)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      (title, description, activity_date, date_fin, start_time, end_time, duration_hours, location, device_id, partner_id, created_by, participants_manual, coach_id, mode)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
       RETURNING ${ACTIVITY_RETURNING}
       `,
       [
@@ -331,6 +337,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
         description,
         activity_date,
         date_fin || null,
+        start_time,
+        end_time,
         duration_hours || null,
         location,
         resolvedDeviceId,
@@ -345,6 +353,8 @@ router.post("/", authMiddleware, requireWriteAccess, async (req, res) => {
     const created = result.rows[0];
     logAudit(req, "CREATE", "activities", created.id, created.title, {
       date: created.activity_date,
+      heure_debut: created.start_time,
+      heure_fin: created.end_time,
       mode: created.mode,
       lieu: created.location || null,
       duree_heures: created.duration_hours || null,
@@ -367,6 +377,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
       description,
       activity_date,
       date_fin,
+      start_time,
+      end_time,
       duration_hours,
       location,
       device_id,
@@ -377,9 +389,12 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     if (!title || !activity_date) {
       return res.status(400).json({ error: "Titre et date requis" });
     }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end_time || "") || end_time <= start_time) {
+      return res.status(400).json({ error: "Les heures de début et de fin sont obligatoires. L'heure de fin doit être après l'heure de début." });
+    }
 
     const existing = await pool.query(
-      "SELECT id, title, activity_date, date_fin, location, duration_hours, mode, partner_id, coach_id FROM activities WHERE id = $1",
+      "SELECT id, title, activity_date, date_fin, start_time, end_time, location, duration_hours, mode, partner_id, coach_id FROM activities WHERE id = $1",
       [id]
     );
     if (existing.rows.length === 0) {
@@ -420,14 +435,16 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
           description = $2,
           activity_date = $3,
           date_fin = $4,
-          duration_hours = $5,
-          location = $6,
-          device_id = $7,
-          partner_id = $8,
-          participants_manual = $9,
-          mode = $10,
-          coach_id = $11
-      WHERE id = $12
+          start_time = $5,
+          end_time = $6,
+          duration_hours = $7,
+          location = $8,
+          device_id = $9,
+          partner_id = $10,
+          participants_manual = $11,
+          mode = $12,
+          coach_id = $13
+      WHERE id = $14
       RETURNING ${ACTIVITY_RETURNING}
       `,
       [
@@ -435,6 +452,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
         description || null,
         activity_date,
         date_fin || null,
+        start_time,
+        end_time,
         duration_hours || null,
         location || null,
         resolvedDeviceId,
@@ -452,6 +471,8 @@ router.put("/:id", authMiddleware, requireWriteAccess, async (req, res) => {
     if (before.title !== updated.title) modifications.titre = { avant: before.title, apres: updated.title };
     if (toDate(before.activity_date) !== toDate(updated.activity_date)) modifications.date = { avant: toDate(before.activity_date), apres: toDate(updated.activity_date) };
     if (toDate(before.date_fin) !== toDate(updated.date_fin)) modifications.date_fin = { avant: toDate(before.date_fin), apres: toDate(updated.date_fin) };
+    if (String(before.start_time || "").slice(0, 5) !== String(updated.start_time || "").slice(0, 5)) modifications.heure_debut = { avant: before.start_time, apres: updated.start_time };
+    if (String(before.end_time || "").slice(0, 5) !== String(updated.end_time || "").slice(0, 5)) modifications.heure_fin = { avant: before.end_time, apres: updated.end_time };
     if ((before.location || null) !== (updated.location || null)) modifications.lieu = { avant: before.location || null, apres: updated.location || null };
     if ((before.mode || null) !== (updated.mode || null)) modifications.mode = { avant: before.mode, apres: updated.mode };
     if (String(before.duration_hours ?? "") !== String(updated.duration_hours ?? "")) modifications.duree_heures = { avant: before.duration_hours, apres: updated.duration_hours };

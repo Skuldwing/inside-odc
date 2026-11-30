@@ -1084,8 +1084,8 @@ export default function ActivityDetail() {
                 {statusLabel}
               </span>
               {activity.mode && (
-                <span className="badge bg-slate-100 text-slate-700 font-medium">
-                  {activity.mode === "ligne" ? "🌐 En ligne" : "📍 Présentiel"}
+                <span className={`badge border font-bold ${activity.mode === "ligne" ? "border-sky-300 bg-sky-100 text-sky-800" : "border-teal-200 bg-teal-50 text-teal-800"}`}>
+                  {activity.mode === "ligne" ? "🌐 ACTIVITÉ EN LIGNE" : "📍 EN PRÉSENTIEL"}
                 </span>
               )}
               {activity.device_name && (
@@ -1192,6 +1192,12 @@ export default function ActivityDetail() {
                 {activity.date_fin && activity.date_fin !== activity.activity_date
                   ? `Du ${formatDate(activity.activity_date)} au ${formatDate(activity.date_fin)}`
                   : formatDate(activity.activity_date)}
+              </span>
+              <span className={`flex items-center gap-1.5 font-bold ${activity.start_time && activity.end_time ? "text-slate-700" : "text-amber-700"}`}>
+                <Clock className={`w-4 h-4 ${activity.start_time && activity.end_time ? "text-sky-600" : "text-amber-600"}`} />
+                {activity.start_time && activity.end_time
+                  ? `Formation : ${String(activity.start_time).slice(0, 5)} – ${String(activity.end_time).slice(0, 5)}`
+                  : "Horaires non renseignés"}
               </span>
               {activity.location && (
                 <span className="flex items-center gap-1.5">
@@ -2300,6 +2306,10 @@ export default function ActivityDetail() {
               <div className="py-2.5 flex justify-between">
                 <dt className="text-slate-500 font-medium">Durée totale</dt>
                 <dd className="text-slate-800">{activity.duration_hours ? `${activity.duration_hours} heures` : "Non spécifiée"}</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-slate-500 font-medium">Heure de la formation</dt>
+                <dd className="text-right font-semibold text-slate-800">{activity.start_time && activity.end_time ? `${String(activity.start_time).slice(0, 5)} – ${String(activity.end_time).slice(0, 5)}` : "À préciser"}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-slate-500 font-medium">Lieu / Région</dt>

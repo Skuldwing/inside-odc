@@ -7,6 +7,7 @@ const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
 const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability } = require("../services/reliability");
+const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule");
 
 const { repetitionsDans } = require("../services/nomsDoublons");
 const { construireModeleListePresence } = require("../services/modeleListePresence");
@@ -818,8 +819,11 @@ router.post("/activity", authMiddleware, upload.single("file"), async (req, res)
   try {
     if (req.user.role === "viewer") return res.status(403).json({ error: "Acces refuse" });
 
-    const { title, description, activity_date, duration_hours, location, device_id, partner_id, mode } = req.body;
+    const { title, description, activity_date, start_time, end_time, duration_hours, location, device_id, partner_id, mode } = req.body;
     if (!title || !activity_date) return res.status(400).json({ error: "Titre et date requis" });
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end_time || "") || end_time <= start_time) {
+      return res.status(400).json({ error: "Les heures de début et de fin sont obligatoires. L'heure de fin doit être après l'heure de début." });
+    }
     if (!req.file) return res.status(400).json({ error: "Fichier Excel requis" });
 
     let resolvedPartnerId = partner_id || null;
@@ -842,14 +846,15 @@ router.post("/activity", authMiddleware, upload.single("file"), async (req, res)
 
     const telleQuelle = estTelleQuelle(req);
 
+    await ensureActivityScheduleSchema();
     await client.query("BEGIN");
     inTransaction = true;
 
     const resolvedMode = ["ligne", "presentiel"].includes(mode) ? mode : "presentiel";
     const activityResult = await client.query(
-      `INSERT INTO activities (title, description, activity_date, duration_hours, location, device_id, partner_id, created_by, coach_id, mode)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [title, description || null, activity_date, duration_hours || null, location || null, resolvedDeviceId, resolvedPartnerId, req.user.id, resolvedCoachId, resolvedMode]
+      `INSERT INTO activities (title, description, activity_date, start_time, end_time, duration_hours, location, device_id, partner_id, created_by, coach_id, mode)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [title, description || null, activity_date, start_time, end_time, duration_hours || null, location || null, resolvedDeviceId, resolvedPartnerId, req.user.id, resolvedCoachId, resolvedMode]
     );
 
     const activity = activityResult.rows[0];

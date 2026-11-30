@@ -184,6 +184,8 @@ export default function Activities({
     description: "",
     activity_date: "",
     date_fin: "",
+    start_time: "",
+    end_time: "",
     duration_hours: "",
     location: "",
     device_id: "",
@@ -224,6 +226,8 @@ export default function Activities({
     description: "",
     activity_date: "",
     date_fin: "",
+    start_time: "",
+    end_time: "",
     duration_hours: "",
     location: "",
     device_id: "",
@@ -292,6 +296,8 @@ export default function Activities({
           lecture_seule: a.lecture_seule === true,
           location: a.location || "-",
           date,
+          start_time: a.start_time ? String(a.start_time).slice(0, 5) : "",
+          end_time: a.end_time ? String(a.end_time).slice(0, 5) : "",
           duration_hours: a.duration_hours || "",
           participants: a.participants_count ?? 0,
           /* Lignes de liste de présence d'un côté, personnes distinctes de
@@ -551,6 +557,9 @@ export default function Activities({
       title: "",
       description: "",
       activity_date: "",
+      date_fin: "",
+      start_time: "",
+      end_time: "",
       duration_hours: "",
       location: "",
       device_id: "",
@@ -608,6 +617,8 @@ export default function Activities({
       description: activity.description || "",
       activity_date: activity.date || "",
       date_fin: activity.date_fin || "",
+      start_time: activity.start_time || "",
+      end_time: activity.end_time || "",
       duration_hours: activity.duration_hours || "",
       location: activity.location === "-" ? "" : activity.location || "",
       device_id: activity.device_id || "",
@@ -979,6 +990,8 @@ export default function Activities({
         description: editForm.description,
         activity_date: editForm.activity_date,
         date_fin: editForm.date_fin || null,
+        start_time: editForm.start_time,
+        end_time: editForm.end_time,
         duration_hours: editForm.duration_hours || null,
         location: editForm.location || null,
         device_id: editForm.device_id || null,
@@ -1141,6 +1154,8 @@ export default function Activities({
         fd.append("description", form.description);
         fd.append("activity_date", form.activity_date);
         if (form.date_fin) fd.append("date_fin", form.date_fin);
+        fd.append("start_time", form.start_time);
+        fd.append("end_time", form.end_time);
         if (form.duration_hours)
           fd.append("duration_hours", form.duration_hours);
         fd.append("location", form.location);
@@ -1186,6 +1201,8 @@ export default function Activities({
           description: form.description,
           activity_date: form.activity_date,
           date_fin: form.date_fin || null,
+          start_time: form.start_time,
+          end_time: form.end_time,
           duration_hours: form.duration_hours || null,
           location: form.location || null,
           mode: form.mode || "presentiel",
@@ -3844,7 +3861,7 @@ function FormActivityFields({
       </FormSection>
 
       {/* ── Dates & durée ── */}
-      <FormSection icon={CalendarDays} title="Dates & durée">
+      <FormSection icon={CalendarDays} title="Dates, horaires & durée">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -3870,6 +3887,32 @@ function FormActivityFields({
               min={form.activity_date || undefined}
               value={form.date_fin || ""}
               onChange={(e) => setForm({ ...form, date_fin: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Heure de début <span className="text-orange-500">*</span>
+            </label>
+            <input
+              type="time"
+              required
+              max={form.end_time || undefined}
+              className="input mt-1"
+              value={form.start_time || ""}
+              onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Heure de fin <span className="text-orange-500">*</span>
+            </label>
+            <input
+              type="time"
+              required
+              min={form.start_time || undefined}
+              className="input mt-1"
+              value={form.end_time || ""}
+              onChange={(e) => setForm({ ...form, end_time: e.target.value })}
             />
           </div>
           <div>
@@ -4537,6 +4580,10 @@ function ActivityGridCard({
           ? `Formateur : ${activity.coach_name}`
           : `${activity.partner} · ${activity.device}`}
       </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
+        {activity.start_time && activity.end_time && <span className="text-xs font-semibold text-slate-600">🕒 {activity.start_time} – {activity.end_time}</span>}
+      </div>
       {activity.needs_attention && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
@@ -4703,6 +4750,7 @@ function ActivityCard({
                 ? `Du ${activity.date} au ${activity.date_fin}`
                 : activity.date || "-"}
             </span>
+            {activity.start_time && activity.end_time && <span className="flex items-center gap-1.5 font-bold text-slate-700"><Clock size={15} className="text-sky-600" />{activity.start_time} – {activity.end_time}</span>}
           </p>
 
           {/* État du dossier : les pastilles sont rangées ici, sous l'identité
@@ -4717,6 +4765,7 @@ function ActivityCard({
             >
               {activity.statusLabel}
             </span>
+            {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
             {activity.needs_attention && (
               <span className="badge border-red-300 bg-red-100 text-red-800" title="Cette activité a été marquée comme à corriger">
                 <AlertTriangle className="mr-1 inline h-3 w-3" /> À corriger

@@ -53,6 +53,7 @@ const { ensureAudience, entretenirAudience } = require("./migrations/audience");
 const { ensureActivityDetailAndProfileSchema } = require("./migrations/activityDetailAndProfile");
 const { ensureActivityTasksSchema } = require("./migrations/activityTasks");
 const { ensureActivityAttentionSchema } = require("./migrations/activityAttention");
+const { ensureActivityScheduleSchema } = require("./migrations/activitySchedule");
 const { ensureGenreSource } = require("./migrations/genreSource");
 const { ensureGoto27Acces } = require("./migrations/goto27Acces");
 const { validationPrete } = require("./migrations/validationActivites");
@@ -1002,6 +1003,15 @@ pool.query(`
     console.log("Migration OK: repérage des activités à corriger");
   } catch (e) {
     console.error("Migration repérage des activités ECHOUEE :", e.message);
+  }
+})();
+
+(async () => {
+  try {
+    await ensureActivityScheduleSchema();
+    console.log("Migration OK: horaires des activités");
+  } catch (e) {
+    console.error("Migration horaires des activités ECHOUEE :", e.message);
   }
 })();
 
