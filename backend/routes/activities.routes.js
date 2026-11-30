@@ -156,6 +156,10 @@ router.get("/", authMiddleware, async (req, res) => {
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
+             /* Le partenaire du coach : c'est à lui que l'activité d'un coach
+                est rattachée dans les chiffres, et le filtre par partenaire
+                doit la retrouver de même. */
+             u.partner_id AS coach_partner_id,
              /* Le partenaire peut avoir ferme l'emargement par lien et QR
                 code. Une activite sans partenaire n'est soumise a aucune
                 convention : il y reste ouvert. */

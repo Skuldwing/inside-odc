@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
+import { Link } from "react-router-dom";
 import { fr } from "date-fns/locale";
 import {
   Calendar,
@@ -696,7 +697,7 @@ export default function Dashboard() {
         {!isCoach && (
           <AlertsCard alerts={summary?.alerts} />
         )}
-        <DataQualityCard data={summary?.dataQuality} />
+        <DataQualityCard data={summary?.dataQuality} annee={filters.year} admin={isAdmin} />
         <LocationsMap
           data={summary?.locations || []}
           points={geoPoints}
@@ -1222,18 +1223,27 @@ function AlertsCard({ alerts }) {
   );
 }
 
-function DataQualityCard({ data }) {
+/* Un pourcentage qu'on ne peut pas ouvrir ne sert à rien : « 23 %
+   d'activités sans partenaire » sans moyen de savoir lesquelles. Les lignes
+   qui portent sur des activités mènent à leur liste, déjà filtrée. */
+function DataQualityCard({ data, annee, admin }) {
   const dq = data || {};
+  const suffixeAnnee = annee ? `&annee=${annee}` : "";
   const rows = [
     { label: "Contacts manquants", value: dq.missing_contact_pct || 0 },
     { label: "Genre manquant", value: dq.missing_gender_pct || 0 },
     {
       label: "Activités sans dispositif",
       value: dq.activities_missing_device_pct || 0,
+      nombre: dq.activities_missing_device,
+      lien: `/activities?dispositif=aucun${suffixeAnnee}`,
     },
     {
       label: "Activités sans partenaire",
       value: dq.activities_missing_partner_pct || 0,
+      nombre: dq.activities_missing_partner,
+      /* Le filtre par partenaire est réservé aux administrateurs. */
+      lien: admin ? `/activities?partenaire=aucun${suffixeAnnee}` : null,
     },
   ];
 
@@ -1243,9 +1253,20 @@ function DataQualityCard({ data }) {
       <div className="space-y-3 text-sm">
         {rows.map((row) => (
           <div key={row.label}>
-            <div className="mb-1 flex items-center justify-between">
+            <div className="mb-1 flex items-center justify-between gap-2">
               <span>{row.label}</span>
-              <span className="font-semibold text-slate-900">{row.value}%</span>
+              <span className="flex items-center gap-2">
+                {row.lien && Number(row.nombre) > 0 && (
+                  <Link
+                    to={row.lien}
+                    className="text-xs font-medium text-orange-700 hover:underline"
+                    title="Voir ces activités dans la liste"
+                  >
+                    {row.nombre} activité{row.nombre > 1 ? "s" : ""} · voir
+                  </Link>
+                )}
+                <span className="font-semibold text-slate-900">{row.value}%</span>
+              </span>
             </div>
             <div className="h-2 rounded-full bg-slate-100">
               <div

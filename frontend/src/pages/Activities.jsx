@@ -90,18 +90,28 @@ export default function Activities({
     restaurationRef.current = retourDeFiche ? relire(MEMOIRE_LISTE) : null;
   }
   const memoire = restaurationRef.current;
+  /* Un lien peut ouvrir la liste déjà filtrée : le tableau de bord y mène
+     pour les activités sans partenaire ou sans dispositif d'une année. */
+  const filtreAdresse = {
+    partenaire: searchParams.get("partenaire"),
+    dispositif: searchParams.get("dispositif"),
+    annee: searchParams.get("annee"),
+  };
+  const parAdresse = Boolean(filtreAdresse.partenaire || filtreAdresse.dispositif || filtreAdresse.annee);
 
   const [search, setSearch] = useState(memoire?.search ?? "");
   const [status, setStatus] = useState(memoire?.status ?? "all");
   /* Un partenaire voit aussi ce qu'ont réalisé ses coachs : « toutes »,
      « direct » (les siennes) ou « coachs ». */
   const [realisePar, setRealisePar] = useState(memoire?.realisePar ?? "toutes");
-  const [partnerFilter, setPartnerFilter] = useState(memoire?.partnerFilter ?? "");
-  const [deviceFilter, setDeviceFilter] = useState(memoire?.deviceFilter ?? "");
+  const [partnerFilter, setPartnerFilter] = useState(filtreAdresse.partenaire ?? memoire?.partnerFilter ?? "");
+  const [deviceFilter, setDeviceFilter] = useState(filtreAdresse.dispositif ?? memoire?.deviceFilter ?? "");
+  /* L'année de l'activité : le tableau de bord compte par année. */
+  const [anneeFilter, setAnneeFilter] = useState(filtreAdresse.annee ?? memoire?.anneeFilter ?? "");
   /* Coach / formateur : « » (tous), « avec » (animées par un coach), « sans »
      (aucun coach), ou l'identifiant d'un coach. */
   const [coachFilter, setCoachFilter] = useState(memoire?.coachFilter ?? "");
-  const [filtersOpen, setFiltersOpen] = useState(memoire?.filtersOpen ?? false);
+  const [filtersOpen, setFiltersOpen] = useState(parAdresse || (memoire?.filtersOpen ?? false));
   const listGap = "gap-2";
   const cardPadding = "p-3";
   const [currentPage, setCurrentPage] = useState(Number(memoire?.page) || 1);
@@ -274,6 +284,8 @@ export default function Activities({
           device: a.device_name || "-",
           coach_id: a.coach_id || null,
           coach_name: a.coach_name || null,
+          /* Le partenaire du coach : l'activité d'un coach lui est rattachée. */
+          coach_partner_id: a.coach_partner_id || null,
           /* Pour un partenaire : activité d'un de ses coachs, en lecture. */
           par_un_coach: a.par_un_coach === true,
           lecture_seule: a.lecture_seule === true,
@@ -421,13 +433,31 @@ export default function Activities({
     return [...map.values()].sort((x, y) => x.name.localeCompare(y.name, "fr"));
   }, [coaches, activities]);
   const nbAvecCoach = useMemo(() => activities.filter((a) => a.coach_id).length, [activities]);
+  const nbSansPartenaire = useMemo(
+    () => activities.filter((a) => !a.partner_id && !a.coach_partner_id).length,
+    [activities],
+  );
+  const nbSansDispositif = useMemo(
+    () => activities.filter((a) => !a.device_id && !a.coach_id).length,
+    [activities],
+  );
+  const anneesDisponibles = useMemo(
+    () => [...new Set(activities.map((a) => String(a.date || "").slice(0, 4)).filter(Boolean))].sort().reverse(),
+    [activities],
+  );
 
   const filteredActivities = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activities.filter((a) => {
       if (role === "admin" && partnerFilter) {
-        if (String(a.partner_id) !== String(partnerFilter)) return false;
+        /* Comme dans les chiffres : l'activité d'un coach compte pour le
+           partenaire de ce coach. « aucun » : ni l'un ni l'autre. */
+        const partenaire = a.partner_id || a.coach_partner_id;
+        if (partnerFilter === "aucun") {
+          if (partenaire) return false;
+        } else if (String(partenaire || "") !== String(partnerFilter)) return false;
       }
+      if (anneeFilter && String(a.date || "").slice(0, 4) !== String(anneeFilter)) return false;
       if (role === "admin" && coachFilter) {
         if (coachFilter === "avec" && !a.coach_id) return false;
         if (coachFilter === "sans" && a.coach_id) return false;
@@ -435,7 +465,10 @@ export default function Activities({
           return false;
       }
       if (deviceFilter) {
-        if (String(a.device_id || "") !== String(deviceFilter)) return false;
+        /* « aucun » : ni dispositif, ni coach — le coach en tient lieu. */
+        if (deviceFilter === "aucun") {
+          if (a.device_id || a.coach_id) return false;
+        } else if (String(a.device_id || "") !== String(deviceFilter)) return false;
       }
       if (status !== "all" && a.status !== status) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
@@ -443,7 +476,7 @@ export default function Activities({
       if (q && !(a.title || "").toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [activities, role, partnerFilter, coachFilter, deviceFilter, status, search, realisePar]);
+  }, [activities, role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, realisePar]);
   const nbParCoachs = useMemo(() => activities.filter((a) => a.par_un_coach).length, [activities]);
   const totalPages = Math.ceil(filteredActivities.length / ITEMS_PER_PAGE);
   const sectionPageActivities = filteredActivities.slice(
@@ -455,7 +488,7 @@ export default function Activities({
      (après une modification, une suppression) : on reste sur la page où l'on
      est, tant qu'elle existe — revenir en page 1 après avoir corrigé une
      activité de la page 3 obligeait à tout refaire. */
-  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, status, search, viewMode, realisePar].join("|");
+  const cleFiltres = [role, partnerFilter, coachFilter, deviceFilter, anneeFilter, status, search, viewMode, realisePar].join("|");
   const derniereCleFiltres = useRef(cleFiltres);
   useEffect(() => {
     if (derniereCleFiltres.current === cleFiltres) return;
@@ -485,7 +518,7 @@ export default function Activities({
   const ouvrirFiche = (activity) => {
     memoriser(MEMOIRE_LISTE, {
       page: currentPage, viewMode, search, status, partnerFilter, deviceFilter,
-      coachFilter, realisePar, filtersOpen,
+      coachFilter, anneeFilter, realisePar, filtersOpen,
       calendarDate: calendarDate.toISOString(),
       scrollY: window.scrollY,
     });
@@ -1207,9 +1240,18 @@ export default function Activities({
       key: "partner",
       label: "Partenaire",
       value:
-        partners.find((p) => String(p.id) === String(partnerFilter))?.name ||
-        "—",
+        partnerFilter === "aucun"
+          ? "aucun"
+          : partners.find((p) => String(p.id) === String(partnerFilter))?.name || "—",
       clear: () => setPartnerFilter(""),
+    });
+  }
+  if (anneeFilter) {
+    activeFilterChips.push({
+      key: "annee",
+      label: "Année",
+      value: anneeFilter,
+      clear: () => setAnneeFilter(""),
     });
   }
   if (role === "admin" && coachFilter) {
@@ -1230,8 +1272,9 @@ export default function Activities({
       key: "device",
       label: "Dispositif",
       value:
-        deviceOptions.find((d) => String(d.id) === String(deviceFilter))
-          ?.name || "—",
+        deviceFilter === "aucun"
+          ? "aucun"
+          : deviceOptions.find((d) => String(d.id) === String(deviceFilter))?.name || "—",
       clear: () => setDeviceFilter(""),
     });
   }
@@ -1249,6 +1292,7 @@ export default function Activities({
     setPartnerFilter("");
     setCoachFilter("");
     setDeviceFilter("");
+    setAnneeFilter("");
     setStatus("all");
   };
   return (
@@ -1383,7 +1427,7 @@ export default function Activities({
 
         <div
           hidden={!filtersOpen}
-          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}
+          className={`mt-4 grid grid-cols-1 gap-3 ${role === "admin" ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"}`}
         >
           {role === "admin" ? (
             <select
@@ -1392,6 +1436,7 @@ export default function Activities({
               onChange={(e) => setPartnerFilter(e.target.value)}
             >
               <option value="">Tous les partenaires</option>
+              <option value="aucun">{`Sans partenaire (${nbSansPartenaire})`}</option>
               {partners.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -1432,9 +1477,24 @@ export default function Activities({
             onChange={(e) => setDeviceFilter(e.target.value)}
           >
             <option value="">Tous les dispositifs</option>
+            <option value="aucun">{`Sans dispositif (${nbSansDispositif})`}</option>
             {deviceOptions.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            value={anneeFilter}
+            onChange={(e) => setAnneeFilter(e.target.value)}
+            aria-label="Année"
+          >
+            <option value="">Toutes les années</option>
+            {anneesDisponibles.map((an) => (
+              <option key={an} value={an}>
+                {an}
               </option>
             ))}
           </select>
