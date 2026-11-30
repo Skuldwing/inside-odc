@@ -31,6 +31,7 @@ import {
   Loader2,
   Heart,
   MessageCircle,
+  Pencil,
   Plus,
   Sparkles,
   Upload,
@@ -75,6 +76,24 @@ const STARTER_TASKS = [
   "Relever les résultats de la semaine",
 ];
 const DEFAULT_NETWORKS = ["Instagram", "Facebook", "LinkedIn", "TikTok", "YouTube"];
+const MONTH_THEMES = [
+  { panel: "bg-sky-50", border: "border-sky-200", accent: "text-sky-700", button: "bg-sky-600 hover:bg-sky-700", selected: "bg-sky-500", soft: "hover:bg-sky-100", halo: "bg-sky-200/50" },
+  { panel: "bg-pink-50", border: "border-pink-200", accent: "text-pink-700", button: "bg-pink-600 hover:bg-pink-700", selected: "bg-pink-500", soft: "hover:bg-pink-100", halo: "bg-pink-200/50" },
+  { panel: "bg-emerald-50", border: "border-emerald-200", accent: "text-emerald-700", button: "bg-emerald-600 hover:bg-emerald-700", selected: "bg-emerald-500", soft: "hover:bg-emerald-100", halo: "bg-emerald-200/50" },
+  { panel: "bg-teal-50", border: "border-teal-200", accent: "text-teal-700", button: "bg-teal-600 hover:bg-teal-700", selected: "bg-teal-500", soft: "hover:bg-teal-100", halo: "bg-teal-200/50" },
+  { panel: "bg-amber-50", border: "border-amber-200", accent: "text-amber-700", button: "bg-amber-500 hover:bg-amber-600", selected: "bg-amber-500", soft: "hover:bg-amber-100", halo: "bg-amber-200/50" },
+  { panel: "bg-orange-50", border: "border-orange-200", accent: "text-orange-700", button: "bg-orange-600 hover:bg-orange-700", selected: "bg-orange-500", soft: "hover:bg-orange-100", halo: "bg-orange-200/50" },
+  { panel: "bg-cyan-50", border: "border-cyan-200", accent: "text-cyan-700", button: "bg-cyan-600 hover:bg-cyan-700", selected: "bg-cyan-500", soft: "hover:bg-cyan-100", halo: "bg-cyan-200/50" },
+  { panel: "bg-violet-50", border: "border-violet-200", accent: "text-violet-700", button: "bg-violet-600 hover:bg-violet-700", selected: "bg-violet-500", soft: "hover:bg-violet-100", halo: "bg-violet-200/50" },
+  { panel: "bg-amber-50", border: "border-amber-200", accent: "text-amber-800", button: "bg-amber-700 hover:bg-amber-800", selected: "bg-amber-600", soft: "hover:bg-amber-100", halo: "bg-amber-200/50" },
+  { panel: "bg-rose-50", border: "border-rose-200", accent: "text-rose-700", button: "bg-rose-600 hover:bg-rose-700", selected: "bg-rose-500", soft: "hover:bg-rose-100", halo: "bg-rose-200/50" },
+  { panel: "bg-indigo-50", border: "border-indigo-200", accent: "text-indigo-700", button: "bg-indigo-600 hover:bg-indigo-700", selected: "bg-indigo-500", soft: "hover:bg-indigo-100", halo: "bg-indigo-200/50" },
+  { panel: "bg-fuchsia-50", border: "border-fuchsia-200", accent: "text-fuchsia-700", button: "bg-fuchsia-600 hover:bg-fuchsia-700", selected: "bg-fuchsia-500", soft: "hover:bg-fuchsia-100", halo: "bg-fuchsia-200/50" },
+];
+const WEEK_MOODS = [
+  { emoji: "😄", label: "Au top" }, { emoji: "🙂", label: "Bien" }, { emoji: "😐", label: "Moyen" },
+  { emoji: "😕", label: "À améliorer" }, { emoji: "😣", label: "Difficile" },
+];
 const DEMO_MONTHS = ["Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov."];
 const DEMO_NETWORK_STATS = [
   {
@@ -155,12 +174,14 @@ function readSaved() {
       networks: Array.isArray(saved?.networks)
         ? saved.networks
         : DEFAULT_NETWORKS.map((name, index) => ({ ...emptyNetwork(name), id: `network-${index}` })),
+      moods: saved?.moods && typeof saved.moods === "object" ? saved.moods : {},
     };
   } catch {
     return {
       posts: [],
       tasks: STARTER_TASKS.map((label, index) => ({ id: `starter-${index}`, label, done: false })),
       networks: DEFAULT_NETWORKS.map((name, index) => ({ ...emptyNetwork(name), id: `network-${index}` })),
+      moods: {},
     };
   }
 }
@@ -175,6 +196,7 @@ export default function CMXalette() {
   const [saved, setSaved] = useState(readSaved);
   const [weekDate, setWeekDate] = useState(() => new Date());
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingPostId, setEditingPostId] = useState(null);
   const [activeSection, setActiveSection] = useState("calendar");
   const [demoNetworkName, setDemoNetworkName] = useState("Instagram");
   const [demoMetricKey, setDemoMetricKey] = useState("impressions");
@@ -229,6 +251,8 @@ export default function CMXalette() {
   const weekEnd = addDays(weekStart, 5);
   const days = Array.from({ length: 6 }, (_, index) => addDays(weekStart, index));
   const months = Array.from({ length: 12 }, (_, index) => new Date(weekDate.getFullYear(), index, 1));
+  const monthTheme = MONTH_THEMES[addDays(weekStart, 3).getMonth()];
+  const weekMood = saved.moods?.[dateInputValue(weekStart)] || "";
   const sortedPosts = useMemo(
     () => [...saved.posts].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
     [saved.posts],
@@ -268,10 +292,26 @@ export default function CMXalette() {
     if (!draft.title.trim() || !draft.date) return;
     setSaved((current) => ({
       ...current,
-      posts: [...current.posts, { ...draft, title: draft.title.trim(), id: crypto.randomUUID() }],
+      posts: editingPostId
+        ? current.posts.map((post) => post.id === editingPostId ? { ...post, ...draft, title: draft.title.trim() } : post)
+        : [...current.posts, { ...draft, title: draft.title.trim(), id: crypto.randomUUID() }],
     }));
     setModalOpen(false);
+    setEditingPostId(null);
     setDraft({ title: "", date: dateInputValue(weekDate), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
+  };
+
+  const editPost = (post) => {
+    setEditingPostId(post.id);
+    setDraft({ title: post.title, date: post.date, time: post.time, platform: post.platform, type: post.type, status: post.status });
+    setModalOpen(true);
+  };
+
+  const downloadWeeklyPlan = () => {
+    const previousTitle = document.title;
+    document.title = `ODC-Planning-${dateInputValue(weekStart)}`;
+    window.addEventListener("afterprint", () => { document.title = previousTitle; }, { once: true });
+    window.print();
   };
 
   const updatePostStatus = (postId, status) => setSaved((current) => ({
@@ -389,6 +429,7 @@ export default function CMXalette() {
   };
 
   const openNewPost = (date = weekDate) => {
+    setEditingPostId(null);
     setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
     setModalOpen(true);
   };
@@ -423,53 +464,61 @@ export default function CMXalette() {
       </nav>
 
       {activeSection === "calendar" ? <>
-      <section className="overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] shadow-sm" aria-label="Calendrier éditorial hebdomadaire">
-        <div className="flex flex-col gap-4 border-b border-orange-100 px-4 py-4 sm:px-6">
+      <section id="xalette-week-planner" className={`relative overflow-hidden rounded-3xl border ${monthTheme.border} ${monthTheme.panel} shadow-sm`} aria-label="Calendrier éditorial hebdomadaire">
+        <div className={`relative flex flex-col gap-4 border-b ${monthTheme.border} px-4 py-4 sm:px-6`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-orange-600"><CalendarDays className="h-5 w-5" /><span className="text-xs font-extrabold uppercase tracking-[0.16em]">Planning de contenu</span></div>
-              <h2 className="mt-1 text-xl font-extrabold text-slate-900 sm:text-2xl">Calendrier éditorial</h2>
+            <div className="flex items-center gap-3">
+              <div className="hidden h-[66px] w-[66px] shrink-0 rounded-2xl border-2 border-white shadow-sm sm:block sticker-sprite" style={{ backgroundPosition: "0% 100%" }} role="img" aria-label="Sticker Xalette au travail" />
+              <div>
+                <div className={`flex items-center gap-2 ${monthTheme.accent}`}><CalendarDays className="h-5 w-5" /><span className="text-xs font-extrabold uppercase tracking-[0.16em]">ODC · Planning de contenu</span></div>
+                <h2 className="mt-1 text-xl font-extrabold text-slate-900 sm:text-2xl">Planning de la semaine</h2>
+                <p className="mt-1 text-sm font-medium text-slate-500">{format(weekStart, "d MMMM", { locale: fr })} – {format(weekEnd, "d MMMM yyyy", { locale: fr })}</p>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setWeekDate(new Date())} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300">Aujourd’hui</button>
-              <button type="button" aria-label="Semaine précédente" onClick={() => setWeekDate((date) => subWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-orange-300"><ChevronLeft className="h-4 w-4" /></button>
-              <button type="button" aria-label="Semaine suivante" onClick={() => setWeekDate((date) => addWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-orange-300"><ChevronRight className="h-4 w-4" /></button>
-              <button type="button" onClick={() => openNewPost(weekDate)} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-3 py-2 text-sm font-bold text-white shadow-sm hover:bg-orange-700"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Planifier</span></button>
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => setWeekDate(new Date())} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-slate-300">Aujourd’hui</button>
+              <button type="button" aria-label="Semaine précédente" onClick={() => setWeekDate((date) => subWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-white/70"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" aria-label="Semaine suivante" onClick={() => setWeekDate((date) => addWeeks(date, 1))} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-white/70"><ChevronRight className="h-4 w-4" /></button>
+              <button type="button" onClick={downloadWeeklyPlan} aria-label="Télécharger le planning au format PDF" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-white/70"><Download className="h-4 w-4" /><span>Télécharger PDF</span></button>
+              <button type="button" onClick={() => openNewPost(weekDate)} className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold text-white shadow-sm ${monthTheme.button}`}><Plus className="h-4 w-4" /><span>Ajouter</span></button>
             </div>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Choisir un mois">
+          <div className="no-print flex gap-1.5 overflow-x-auto pb-1" aria-label="Choisir un mois">
             {months.map((month) => (
-              <button key={month.getMonth()} type="button" onClick={() => setWeekDate(month)} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide transition ${isSameMonth(month, weekDate) ? "bg-orange-500 text-white shadow-sm" : "bg-white/80 text-slate-500 hover:bg-orange-100 hover:text-orange-800"}`}>
+              <button key={month.getMonth()} type="button" onClick={() => setWeekDate(month)} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide transition ${isSameMonth(month, weekDate) ? `${monthTheme.selected} text-white shadow-sm` : `bg-white/80 text-slate-500 ${monthTheme.soft}`}`}>
                 {format(month, "MMM", { locale: fr })}
               </button>
             ))}
           </div>
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 sm:hidden">
+          <div className="no-print flex items-center justify-between text-xs font-semibold text-slate-500 sm:hidden">
             <button type="button" onClick={() => setWeekDate((date) => subWeeks(date, 1))} className="inline-flex items-center gap-1"><ArrowLeft className="h-3.5 w-3.5" /> Semaine</button>
             <span>{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</span>
             <button type="button" onClick={() => setWeekDate((date) => addWeeks(date, 1))} className="inline-flex items-center gap-1">Semaine <ArrowRight className="h-3.5 w-3.5" /></button>
           </div>
         </div>
 
-        <div className="overflow-x-auto p-3 sm:p-5">
-          <div className="grid min-w-[960px] grid-cols-6 gap-2.5">
+        <div className="relative overflow-x-auto p-3 sm:p-5">
+          <div className="print-week-grid grid min-w-[960px] grid-cols-6 gap-2.5">
             {days.map((day) => {
               const dayPosts = sortedPosts.filter((post) => isSameDay(new Date(`${post.date}T12:00:00`), day));
               return (
-                <div key={dateInputValue(day)} className={`flex min-h-[310px] flex-col rounded-2xl border p-2.5 ${isToday(day) ? "border-orange-300 bg-orange-50/70 ring-1 ring-orange-200" : "border-orange-100 bg-white/85"}`}>
+                <div key={dateInputValue(day)} className={`flex min-h-[310px] flex-col rounded-2xl border p-2.5 ${isToday(day) ? `${monthTheme.border} ${monthTheme.panel} ring-1 ring-white` : "border-slate-100 bg-white/90"}`}>
                   <div className="mb-3 flex items-start justify-between gap-1 border-b border-slate-100 pb-2">
                     <div>
                       <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">{format(day, "EEEE", { locale: fr })}</p>
-                      <p className={`mt-0.5 text-lg font-black ${isToday(day) ? "text-orange-700" : "text-slate-800"}`}>{format(day, "d MMM", { locale: fr })}</p>
+                      <p className={`mt-0.5 text-lg font-black ${isToday(day) ? monthTheme.accent : "text-slate-800"}`}>{format(day, "d MMM", { locale: fr })}</p>
                     </div>
-                    <button type="button" aria-label={`Ajouter une publication le ${format(day, "d MMMM", { locale: fr })}`} onClick={() => openNewPost(day)} className="rounded-lg p-1.5 text-slate-400 hover:bg-orange-100 hover:text-orange-700"><Plus className="h-4 w-4" /></button>
+                    <button type="button" aria-label={`Ajouter une publication le ${format(day, "d MMMM", { locale: fr })}`} onClick={() => openNewPost(day)} className={`no-print rounded-lg p-1.5 text-slate-400 ${monthTheme.soft} ${monthTheme.accent}`}><Plus className="h-4 w-4" /></button>
                   </div>
                   <div className="flex flex-1 flex-col gap-2">
                     {dayPosts.map((post) => (
                       <article key={post.id} className={`group rounded-xl border p-2.5 shadow-sm ${CONTENT_COLORS[post.type] || CONTENT_COLORS.Autre}`}>
                         <div className="flex items-start justify-between gap-1">
                           <p className="text-[11px] font-extrabold leading-snug">{post.title}</p>
-                          <button type="button" onClick={() => deletePost(post.id)} aria-label={`Supprimer ${post.title}`} className="-mr-1 -mt-1 rounded p-1 text-slate-400 opacity-70 hover:bg-white/70 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100"><X className="h-3 w-3" /></button>
+                          <div className="no-print -mr-1 -mt-1 flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                            <button type="button" onClick={() => editPost(post)} aria-label={`Modifier ${post.title}`} className="rounded p-1 text-slate-500 hover:bg-white/80 hover:text-slate-900"><Pencil className="h-3 w-3" /></button>
+                            <button type="button" onClick={() => deletePost(post.id)} aria-label={`Supprimer ${post.title}`} className="rounded p-1 text-slate-400 hover:bg-white/70 hover:text-red-600"><X className="h-3 w-3" /></button>
+                          </div>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
                           <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{post.time}</span>
@@ -483,16 +532,25 @@ export default function CMXalette() {
                         </label>
                       </article>
                     ))}
-                    {dayPosts.length === 0 && <button type="button" onClick={() => openNewPost(day)} className="flex min-h-20 flex-1 items-center justify-center rounded-xl border border-dashed border-orange-200 text-xs font-medium text-slate-400 transition hover:border-orange-400 hover:bg-orange-50 hover:text-orange-700">+ Ajouter un contenu</button>}
+                    {dayPosts.length === 0 && <button type="button" onClick={() => openNewPost(day)} className={`no-print flex min-h-20 flex-1 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs font-medium text-slate-400 transition ${monthTheme.soft} ${monthTheme.accent}`}>+ Ajouter un contenu</button>}
                   </div>
                 </div>
               );
             })}
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+          <div className="no-print mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
             <span className="mr-1 text-slate-500">Types de contenu</span>
             {Object.entries(CONTENT_COLORS).filter(([type]) => type !== "Autre").map(([type, color]) => <span key={type} className={`rounded-full border px-2.5 py-1 ${color}`}>{type}</span>)}
           </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/60 px-4 py-3">
+            <div><p className={`text-xs font-extrabold uppercase tracking-wider ${monthTheme.accent}`}>L’humeur de la semaine</p><p className="mt-0.5 text-xs text-slate-500">Choisis le sticker qui résume l’énergie de l’équipe.</p></div>
+            <div className="no-print flex items-center gap-1.5" role="group" aria-label="Humeur de la semaine">
+              {WEEK_MOODS.map((mood) => <button key={mood.label} type="button" title={mood.label} aria-label={mood.label} aria-pressed={weekMood === mood.label} onClick={() => setSaved((current) => ({ ...current, moods: { ...current.moods, [dateInputValue(weekStart)]: current.moods?.[dateInputValue(weekStart)] === mood.label ? "" : mood.label } }))} className={`rounded-xl px-2 py-1 text-2xl transition hover:scale-110 ${weekMood === mood.label ? `${monthTheme.panel} ring-2 ring-white shadow-sm` : "grayscale opacity-70 hover:grayscale-0 hover:opacity-100"}`}>{mood.emoji}</button>)}
+            </div>
+            {weekMood && <p className="text-sm font-bold text-slate-700">{WEEK_MOODS.find((mood) => mood.label === weekMood)?.emoji} {weekMood}</p>}
+            <div className="sticker-sprite hidden h-[70px] w-[70px] rounded-xl border-2 border-white shadow-sm sm:block" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette encourageant l’équipe" />
+          </div>
+          <p className="no-print mt-2 text-right text-[11px] text-slate-400">Pour créer le document, choisis « Enregistrer au format PDF » dans la fenêtre d’impression.</p>
         </div>
       </section>
 
@@ -710,11 +768,11 @@ export default function CMXalette() {
       )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false); }}>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingPostId(null); } }}>
           <section role="dialog" aria-modal="true" aria-labelledby="new-post-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
-              <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Calendrier éditorial</p><h2 id="new-post-title" className="mt-1 text-xl font-black text-slate-900">Planifier un contenu</h2></div>
-              <button type="button" onClick={() => setModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><X className="h-5 w-5" /></button>
+              <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Calendrier éditorial</p><h2 id="new-post-title" className="mt-1 text-xl font-black text-slate-900">{editingPostId ? "Modifier la publication" : "Ajouter une publication"}</h2></div>
+              <button type="button" onClick={() => { setModalOpen(false); setEditingPostId(null); }} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={addPost} className="mt-5 space-y-3.5">
               <label className="block text-sm font-semibold text-slate-700">Sujet de la publication<input autoFocus required value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Ex. Retour en images de l’atelier" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" /></label>
@@ -727,7 +785,7 @@ export default function CMXalette() {
                 <label className="text-sm font-semibold text-slate-700">Type<select value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{["Image", "Vidéo", "Visuel", "Carrousel", "Story", "Autre"].map((type) => <option key={type}>{type}</option>)}</select></label>
               </div>
               <label className="block text-sm font-semibold text-slate-700">Statut<select value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>
-              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Ajouter au calendrier</button></div>
+              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => { setModalOpen(false); setEditingPostId(null); }} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className={`rounded-xl px-4 py-2.5 text-sm font-bold text-white ${monthTheme.button}`}>{editingPostId ? "Enregistrer les modifications" : "Ajouter au calendrier"}</button></div>
             </form>
           </section>
         </div>
@@ -768,7 +826,7 @@ export default function CMXalette() {
         </div>
       )}
 
-      <style>{`.sticker-sprite{background-image:url('/xalette/stickers-ede.jpeg');background-size:300% 200%;background-repeat:no-repeat;}`}</style>
+      <style>{`.sticker-sprite{background-image:url('/xalette/stickers-ede.jpeg');background-size:300% 200%;background-repeat:no-repeat;}@media print{@page{size:landscape;margin:10mm}body *{visibility:hidden!important}#xalette-week-planner,#xalette-week-planner *{visibility:visible!important}#xalette-week-planner{position:absolute!important;inset:0!important;width:100%!important;max-width:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}#xalette-week-planner .overflow-x-auto{overflow:visible!important;padding:0!important}#xalette-week-planner .print-week-grid{min-width:0!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:6px!important}.no-print{display:none!important}}`}</style>
     </main>
   );
 }
