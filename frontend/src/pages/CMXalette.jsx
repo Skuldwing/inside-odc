@@ -11,6 +11,7 @@ import {
 } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   CalendarDays,
@@ -21,18 +22,30 @@ import {
   ChevronRight,
   Circle,
   Clock3,
+  Eye,
   ExternalLink,
   FileText,
   Instagram,
   Linkedin,
   Download,
   Loader2,
+  Heart,
+  MessageCircle,
   Plus,
   Sparkles,
   Upload,
   UsersRound,
   X,
 } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import api from "../api";
 
 const STORAGE_KEY = "inside-odc:xalette-editorial-v1";
@@ -62,6 +75,35 @@ const STARTER_TASKS = [
   "Relever les résultats de la semaine",
 ];
 const DEFAULT_NETWORKS = ["Instagram", "Facebook", "LinkedIn", "TikTok", "YouTube"];
+const DEMO_MONTHS = ["Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov."];
+const DEMO_NETWORK_STATS = [
+  {
+    name: "Instagram", color: "#d9468f", followers: 12480, impressions: 84200, mentions: 38, likes: 2940, engagementRate: 4.8,
+    trend: { followers: [10200, 10550, 10900, 11300, 11800, 12480], impressions: [52000, 59000, 62000, 70000, 76500, 84200], mentions: [22, 25, 29, 31, 34, 38], likes: [1900, 2100, 2230, 2500, 2700, 2940] },
+  },
+  {
+    name: "Facebook", color: "#1877f2", followers: 7860, impressions: 42100, mentions: 24, likes: 1420, engagementRate: 3.2,
+    trend: { followers: [7100, 7200, 7300, 7450, 7600, 7860], impressions: [28000, 30000, 33000, 35500, 39000, 42100], mentions: [14, 16, 17, 20, 21, 24], likes: [980, 1050, 1130, 1220, 1310, 1420] },
+  },
+  {
+    name: "LinkedIn", color: "#0a66c2", followers: 3220, impressions: 18600, mentions: 12, likes: 780, engagementRate: 5.1,
+    trend: { followers: [2600, 2700, 2820, 2930, 3050, 3220], impressions: [9800, 11200, 12500, 14100, 16200, 18600], mentions: [5, 6, 8, 9, 10, 12], likes: [390, 460, 520, 600, 690, 780] },
+  },
+  {
+    name: "TikTok", color: "#161616", followers: 5430, impressions: 91400, mentions: 65, likes: 5900, engagementRate: 7.4,
+    trend: { followers: [3200, 3550, 3900, 4320, 4810, 5430], impressions: [42000, 51000, 60500, 70000, 81000, 91400], mentions: [28, 34, 41, 49, 57, 65], likes: [2700, 3200, 3900, 4550, 5200, 5900] },
+  },
+  {
+    name: "YouTube", color: "#dc2626", followers: 1280, impressions: 26900, mentions: 8, likes: 620, engagementRate: 4.2,
+    trend: { followers: [920, 970, 1030, 1080, 1160, 1280], impressions: [14000, 16200, 17900, 20500, 23800, 26900], mentions: [3, 4, 4, 5, 7, 8], likes: [310, 360, 410, 470, 540, 620] },
+  },
+];
+const DEMO_METRICS = [
+  { key: "followers", label: "Abonnés", color: "#f97316" },
+  { key: "impressions", label: "Impressions / vues", color: "#8b5cf6" },
+  { key: "mentions", label: "Mentions", color: "#0ea5e9" },
+  { key: "likes", label: "Likes", color: "#ec4899" },
+];
 
 const emptyNetwork = (name = "") => ({
   id: "",
@@ -105,6 +147,8 @@ export default function CMXalette() {
   const [weekDate, setWeekDate] = useState(() => new Date());
   const [modalOpen, setModalOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("calendar");
+  const [demoNetworkName, setDemoNetworkName] = useState("Instagram");
+  const [demoMetricKey, setDemoMetricKey] = useState("impressions");
   const [networkModalOpen, setNetworkModalOpen] = useState(false);
   const [networkDraft, setNetworkDraft] = useState(emptyNetwork());
   const [presentations, setPresentations] = useState([]);
@@ -145,6 +189,18 @@ export default function CMXalette() {
     () => [...saved.posts].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
     [saved.posts],
   );
+  const selectedDemoNetwork = DEMO_NETWORK_STATS.find((item) => item.name === demoNetworkName) || DEMO_NETWORK_STATS[0];
+  const selectedDemoMetric = DEMO_METRICS.find((item) => item.key === demoMetricKey) || DEMO_METRICS[0];
+  const demoChartData = DEMO_MONTHS.map((month, index) => ({
+    month,
+    value: selectedDemoNetwork.trend[demoMetricKey][index],
+  }));
+  const demoTotals = DEMO_NETWORK_STATS.reduce((total, item) => ({
+    followers: total.followers + item.followers,
+    impressions: total.impressions + item.impressions,
+    mentions: total.mentions + item.mentions,
+    likes: total.likes + item.likes,
+  }), { followers: 0, impressions: 0, mentions: 0, likes: 0 });
 
   const toggleTask = (id) => setSaved((current) => ({
     ...current,
@@ -279,6 +335,7 @@ export default function CMXalette() {
       <nav className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm" aria-label="Sections Xalette Space">
         <button type="button" onClick={() => setActiveSection("calendar")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "calendar" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><CalendarDays className="mr-2 inline h-4 w-4" />Calendrier éditorial</button>
         <button type="button" onClick={() => setActiveSection("networks")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "networks" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><UsersRound className="mr-2 inline h-4 w-4" />Mes réseaux</button>
+        <button type="button" onClick={() => setActiveSection("dashboard")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "dashboard" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><Activity className="mr-2 inline h-4 w-4" />Statistiques</button>
         <button type="button" onClick={() => setActiveSection("presentations")} className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${activeSection === "presentations" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}><FileText className="mr-2 inline h-4 w-4" />PowerPoints</button>
       </nav>
 
@@ -428,7 +485,7 @@ export default function CMXalette() {
           </div>
           <p className="flex items-center gap-2 text-xs text-slate-500"><ChevronDown className="h-4 w-4" />Ces chiffres sont saisis manuellement pour le moment. La connexion automatique sera une étape à part.</p>
         </section>
-      ) : (
+      ) : activeSection === "presentations" ? (
         <section className="space-y-4" aria-label="Bibliothèque de présentations PowerPoint">
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-orange-100 bg-gradient-to-r from-orange-50 to-amber-50 p-5 sm:p-6">
             <div>
@@ -469,6 +526,64 @@ export default function CMXalette() {
             </div>
           )}
           <p className="text-xs text-slate-500">Les fichiers sont enregistrés dans la bibliothèque de l’équipe, accessibles aux membres de Xalette Space. Taille maximale : 25 Mo.</p>
+        </section>
+      ) : (
+        <section className="space-y-4" aria-label="Tableau de bord des réseaux sociaux">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-orange-100 bg-gradient-to-r from-orange-50 via-rose-50 to-violet-50 p-5 sm:p-6">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-700">Exemple de présentation</p>
+              <h2 className="mt-1 text-2xl font-black text-slate-900">Statistiques des réseaux</h2>
+              <p className="mt-1 max-w-2xl text-sm text-slate-600">Un aperçu des indicateurs que l’on pourra suivre une fois les comptes connectés.</p>
+            </div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"><Sparkles className="h-3.5 w-3.5" />Données fictives · exemple seulement</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {[
+              { label: "Abonnés", value: demoTotals.followers, icon: UsersRound, color: "text-orange-600", bg: "bg-orange-50" },
+              { label: "Impressions / vues", value: demoTotals.impressions, icon: Eye, color: "text-violet-600", bg: "bg-violet-50" },
+              { label: "Mentions", value: demoTotals.mentions, icon: MessageCircle, color: "text-sky-600", bg: "bg-sky-50" },
+              { label: "Likes", value: demoTotals.likes, icon: Heart, color: "text-rose-600", bg: "bg-rose-50" },
+            ].map(({ label, value, icon: Icon, color, bg }) => (
+              <article key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold text-slate-500">{label}</p><span className={`rounded-xl p-2 ${bg} ${color}`}><Icon className="h-4 w-4" /></span></div>
+                <p className="mt-2 text-2xl font-black text-slate-900">{value.toLocaleString("fr-FR")}</p>
+                <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total illustratif</p>
+              </article>
+            ))}
+          </div>
+
+          <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Évolution mensuelle</p><h3 className="mt-1 text-lg font-extrabold text-slate-900">{selectedDemoMetric.label} · {selectedDemoNetwork.name}</h3></div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Réseau<select value={demoNetworkName} onChange={(event) => setDemoNetworkName(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold normal-case tracking-normal text-slate-700">{DEMO_NETWORK_STATS.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Indicateur<select value={demoMetricKey} onChange={(event) => setDemoMetricKey(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold normal-case tracking-normal text-slate-700">{DEMO_METRICS.map((metric) => <option key={metric.key} value={metric.key}>{metric.label}</option>)}</select></label>
+              </div>
+            </div>
+            <div className="mt-4 h-[280px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={demoChartData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="4 4" vertical={false} />
+                  <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: "#64748b", fontSize: 12 }} />
+                  <YAxis tickLine={false} axisLine={false} width={58} tick={{ fill: "#64748b", fontSize: 11 }} tickFormatter={(value) => value >= 1000 ? `${Math.round(value / 100) / 10}k` : value} />
+                  <Tooltip formatter={(value) => [Number(value).toLocaleString("fr-FR"), selectedDemoMetric.label]} contentStyle={{ borderRadius: 12, borderColor: "#e2e8f0" }} />
+                  <Bar dataKey="value" name={selectedDemoMetric.label} fill={selectedDemoMetric.color} radius={[7, 7, 0, 0]} maxBarSize={52} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="mt-2 text-xs text-slate-400">Valeurs inventées pour illustrer la maquette. La période affichée est fictive.</p>
+          </section>
+
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {DEMO_NETWORK_STATS.map((item) => (
+              <button key={item.name} type="button" onClick={() => { setDemoNetworkName(item.name); setActiveSection("dashboard"); }} className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${demoNetworkName === item.name ? "border-orange-300 ring-2 ring-orange-100" : "border-slate-200"}`}>
+                <div className="flex items-center justify-between gap-2"><span className="font-extrabold text-slate-900">{item.name}</span><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{item.engagementRate}% engagement</span></div>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm"><span className="text-slate-500">Abonnés <b className="ml-1 text-slate-800">{item.followers.toLocaleString("fr-FR")}</b></span><span className="text-slate-500">Impressions <b className="ml-1 text-slate-800">{item.impressions.toLocaleString("fr-FR")}</b></span><span className="text-slate-500">Mentions <b className="ml-1 text-slate-800">{item.mentions}</b></span><span className="text-slate-500">Likes <b className="ml-1 text-slate-800">{item.likes.toLocaleString("fr-FR")}</b></span></div>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">Aucune de ces valeurs n’est liée à un vrai compte. Elles seront remplacées par des données autorisées lorsque la connexion des réseaux sera configurée.</p>
         </section>
       )}
 
