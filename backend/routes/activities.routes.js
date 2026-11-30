@@ -67,7 +67,7 @@ const ACTIVITY_RETURNING = `
   date_fin, coach_id, report_filename, mode, reliability_score,
   reliability_status, reliability_details, reliability_manual_override,
   duplicate_of, form_id, emargement_ferme_manuellement, list_export_name,
-  needs_attention
+  needs_attention, attention_comment
 `;
 
 const ACTIVITY_COLUMNS = `
@@ -76,7 +76,7 @@ const ACTIVITY_COLUMNS = `
   a.date_fin, a.coach_id, a.report_filename, a.mode, a.reliability_score,
   a.reliability_status, a.reliability_details, a.reliability_manual_override,
   a.duplicate_of, a.form_id, a.emargement_ferme_manuellement, a.list_export_name,
-  a.needs_attention,
+  a.needs_attention, a.attention_comment,
   /* La liste est-elle entree telle qu'elle a ete ecrite, et quelqu'un
      l'a-t-il regardee depuis ? Un effectif sous reserve doit se voir des la
      liste des activites : sinon il finit dans un rapport comme s'il etait
@@ -948,10 +948,14 @@ router.patch("/:id/emargement", authMiddleware, requireWriteAccess, async (req, 
    son statut de réalisation ou sa validation officielle. */
 router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, res) => {
   const { id } = req.params;
-  const { needs_attention } = req.body;
+  const { needs_attention, attention_comment } = req.body;
   if (typeof needs_attention !== "boolean") {
     return res.status(400).json({ error: "Le repère doit être activé ou retiré." });
   }
+  if (attention_comment !== undefined && typeof attention_comment !== "string") {
+    return res.status(400).json({ error: "Le commentaire doit être du texte." });
+  }
+  const comment = attention_comment === undefined ? null : attention_comment.trim().slice(0, 1000);
   try {
     await ensureActivityAttentionSchema();
     const found = await pool.query(
@@ -962,13 +966,17 @@ router.patch("/:id/attention", authMiddleware, requireWriteAccess, async (req, r
     if (!isOwner(req, found.rows[0])) return res.status(403).json({ error: "Accès refusé" });
 
     const updated = await pool.query(
-      "UPDATE activities SET needs_attention = $1 WHERE id = $2 RETURNING needs_attention",
-      [needs_attention, id],
+      `UPDATE activities
+       SET needs_attention = $1,
+           attention_comment = CASE WHEN $1 THEN COALESCE($2, attention_comment) ELSE NULL END
+       WHERE id = $3
+       RETURNING needs_attention, attention_comment`,
+      [needs_attention, comment, id],
     );
     logAudit(req, "UPDATE", "activities", Number(id), found.rows[0].title, {
       action: needs_attention ? "needs_attention" : "attention_resolved",
     });
-    res.json({ success: true, needs_attention: updated.rows[0].needs_attention });
+    res.json({ success: true, needs_attention: updated.rows[0].needs_attention, attention_comment: updated.rows[0].attention_comment });
   } catch (err) {
     console.error("[ACTIVITY ATTENTION FLAG]", err);
     res.status(500).json({ error: "Erreur serveur" });

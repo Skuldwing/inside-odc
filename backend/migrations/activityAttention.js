@@ -7,7 +7,10 @@ async function ensureActivityAttentionSchema() {
     schemaReady = pool.query(`
       ALTER TABLE activities
       ADD COLUMN IF NOT EXISTS needs_attention BOOLEAN NOT NULL DEFAULT FALSE
-    `).catch((error) => {
+    `).then(() => pool.query(`
+      ALTER TABLE activities
+      ADD COLUMN IF NOT EXISTS attention_comment TEXT
+    `)).catch((error) => {
       schemaReady = null;
       throw error;
     });

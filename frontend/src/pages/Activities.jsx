@@ -4537,7 +4537,12 @@ function ActivityGridCard({
           ? `Formateur : ${activity.coach_name}`
           : `${activity.partner} · ${activity.device}`}
       </p>
-      {activity.needs_attention && <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>}
+      {activity.needs_attention && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />À corriger</span>
+          {activity.attention_comment && <span className="max-w-full break-words text-xs font-medium text-red-800" title={activity.attention_comment}>{activity.attention_comment}</span>}
+        </div>
+      )}
 
       {activity.description && (
         <p

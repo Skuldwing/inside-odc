@@ -276,6 +276,7 @@ export default function ActivityDetail() {
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
   const [savingAttention, setSavingAttention] = useState(false);
+  const [attentionCommentDraft, setAttentionCommentDraft] = useState("");
   const [activeTab, setActiveTab] = useState("presences"); // 'presences' | 'formulaire' | 'infos'
 
   // Search & filter in presence table
@@ -287,6 +288,10 @@ export default function ActivityDetail() {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
+
+  useEffect(() => {
+    setAttentionCommentDraft(data?.activity?.attention_comment || "");
+  }, [data?.activity?.attention_comment]);
 
   // Add Participant Modal
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -920,16 +925,19 @@ export default function ActivityDetail() {
     });
   }, [data?.participants, searchTerm, genreFilter, attestationFilter]);
 
-  const basculerRepereCorrection = async () => {
+  const basculerRepereCorrection = async (next = data?.activity?.needs_attention !== true) => {
     if (!data?.activity || savingAttention) return;
-    const next = data.activity.needs_attention !== true;
     setSavingAttention(true);
     try {
-      const response = await api.patch(`/activities/${id}/attention`, { needs_attention: next });
+      const response = await api.patch(`/activities/${id}/attention`, {
+        needs_attention: next,
+        attention_comment: next ? attentionCommentDraft : "",
+      });
       setData((current) => current ? {
         ...current,
-        activity: { ...current.activity, needs_attention: response.data.needs_attention },
+        activity: { ...current.activity, needs_attention: response.data.needs_attention, attention_comment: response.data.attention_comment },
       } : current);
+      if (!next) setAttentionCommentDraft("");
       toast.success(next ? "Activité marquée en rouge : à corriger." : "Repère retiré : l’activité revient à la couleur normale.");
     } catch (err) {
       toast.error(err?.response?.data?.error || "Impossible de modifier le repère de l’activité.");
@@ -1104,16 +1112,35 @@ export default function ActivityDetail() {
             </h1>
 
             {!enLecture && (
-              <button
-                type="button"
-                onClick={basculerRepereCorrection}
-                disabled={savingAttention}
-                aria-pressed={activity.needs_attention === true}
-                className={`mt-2 inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition disabled:opacity-60 ${activity.needs_attention ? "border-red-700 bg-red-600 text-white hover:bg-red-700" : "border-red-300 bg-white text-red-700 hover:bg-red-50"}`}
-              >
-                {activity.needs_attention ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-                {savingAttention ? "Enregistrement…" : activity.needs_attention ? "Tout est corrigé — retirer le rouge" : "Signaler un manquement — marquer en rouge"}
-              </button>
+              <div className="mt-2 max-w-2xl space-y-2 rounded-xl border border-red-200/80 bg-white/70 p-3">
+                <label className="block text-xs font-bold text-slate-700" htmlFor="attention-comment">Commentaire · que faut-il corriger ?</label>
+                <textarea
+                  id="attention-comment"
+                  rows={2}
+                  maxLength={1000}
+                  value={attentionCommentDraft}
+                  onChange={(event) => setAttentionCommentDraft(event.target.value)}
+                  placeholder="Ex. Ajouter le rapport signé et corriger le nombre de participants."
+                  className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-red-300 focus:ring-2 focus:ring-red-100"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {activity.needs_attention && (
+                    <button type="button" onClick={() => basculerRepereCorrection(true)} disabled={savingAttention} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+                      {savingAttention ? "Enregistrement…" : "Enregistrer le commentaire"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => basculerRepereCorrection(!activity.needs_attention)}
+                    disabled={savingAttention}
+                    aria-pressed={activity.needs_attention === true}
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition disabled:opacity-60 ${activity.needs_attention ? "border-red-700 bg-red-600 text-white hover:bg-red-700" : "border-red-300 bg-white text-red-700 hover:bg-red-50"}`}
+                  >
+                    {activity.needs_attention ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                    {savingAttention ? "Enregistrement…" : activity.needs_attention ? "Tout est corrigé — retirer le rouge" : "Signaler un manquement"}
+                  </button>
+                </div>
+              </div>
             )}
 
             {activity.lecture_seule && (
