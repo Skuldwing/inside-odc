@@ -20,6 +20,7 @@ const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule
 const { ensureAttestationsEnvoyees } = require("../migrations/attestationsEnvoyees");
 const { ensureEmargementPartenaire } = require("../migrations/emargementPartenaire");
 const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
+const { feuillesPretes } = require("../migrations/feuillesPresence");
 /* Reunir deux fiches sans rien supprimer : c'est la meme mecanique que la
    revue des doublons, et elle doit le rester. */
 const { reunir } = require("../services/identite");
@@ -161,7 +162,17 @@ function modificationDe(req, cheminRelatif) {
     const n = Array.isArray(req.files) ? req.files.length : 0;
     return { resume: `${n || "des"} photo${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}`, details: { photos: n } };
   }
-  if (m === "DELETE" && /^\/photos\/\d+$/.test(chemin)) return { resume: "photo retirée", details: {} };
+  /* Les photos ont un identifiant UUID, pas un nombre. */
+  if (m === "DELETE" && /^\/photos\/[^/]+$/.test(chemin)) return { resume: "photo retirée", details: {} };
+  if (m === "POST" && chemin === "/feuilles") {
+    const noms = Array.isArray(req.files) ? req.files.map((f) => f.originalname) : [];
+    const n = noms.length;
+    return {
+      resume: `${n || "des"} feuille${n > 1 ? "s" : ""} de présence signée${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}`,
+      details: { feuilles: noms },
+    };
+  }
+  if (m === "DELETE" && /^\/feuilles\/\d+$/.test(chemin)) return { resume: "feuille de présence retirée", details: {} };
   if (m === "PATCH" && chemin === "/form") {
     return { resume: "formulaire d'inscription lié modifié", details: { form_id: req.body?.form_id ?? null } };
   }
@@ -1972,10 +1983,30 @@ router.get("/:id/photos", authMiddleware, async (req, res) => {
 });
 
 /* Upload (plusieurs fichiers) */
-router.post("/:id/photos", authMiddleware, requireWriteAccess, photoUpload.array("photos", PHOTO_MAX_PER_ACTIVITY), async (req, res) => {
+router.post("/:id/photos", authMiddleware, requireWriteAccess, (req, res, next) => {
+  /* Une erreur d'envoi (photo trop lourde, autre chose qu'une image) rendait
+     une page d'erreur du serveur : on dit ce qui ne va pas. */
+  photoUpload.array("photos", PHOTO_MAX_PER_ACTIVITY)(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === "LIMIT_FILE_SIZE"
+      ? "Photo trop lourde : 3 Mo au plus."
+      : err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE"
+        ? `${PHOTO_MAX_PER_ACTIVITY} photos au plus par activité.`
+        : err.message || "Photo refusée.";
+    return res.status(400).json({ error: message });
+  });
+}, async (req, res) => {
   try {
     if (!req.files || req.files.length === 0)
       return res.status(400).json({ error: "Aucun fichier" });
+
+    /* Seulement sur une activité qu'on peut modifier. */
+    const { rows: [activite] } = await pool.query(
+      "SELECT id, partner_id, coach_id FROM activities WHERE id = $1",
+      [req.params.id]
+    );
+    if (!activite) return res.status(404).json({ error: "Activité introuvable" });
+    if (!isOwner(req, activite)) return res.status(403).json({ error: "Accès refusé" });
 
     const countRes = await pool.query(
       "SELECT COUNT(*)::int AS total FROM activity_photos WHERE activity_id = $1",
@@ -2036,6 +2067,11 @@ router.delete("/:id/photos/:photoId", authMiddleware, requireWriteAccess, async 
     );
     if (!r.rows.length) return res.status(404).json({ error: "Photo introuvable" });
 
+    const { rows: [activite] } = await pool.query(
+      "SELECT id, partner_id, coach_id FROM activities WHERE id = $1",
+      [req.params.id]
+    );
+    if (!activite || !isOwner(req, activite)) return res.status(403).json({ error: "Accès refusé" });
     if (req.user.role !== "admin" && r.rows[0].uploaded_by !== req.user.id)
       return res.status(403).json({ error: "Accès refusé" });
 
@@ -2043,6 +2079,164 @@ router.delete("/:id/photos/:photoId", authMiddleware, requireWriteAccess, async 
     res.json({ success: true });
   } catch (err) {
     console.error("[PHOTO DELETE]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* ===== FEUILLES DE PRÉSENCE SIGNÉES =====
+ *
+ * La feuille papier, scannée en PDF ou photographiée, jointe à l'activité
+ * (migrations/feuillesPresence.js). Le type du fichier est lu dans ses
+ * premiers octets, pas dans ce que déclare le navigateur : on ne renvoie que
+ * des PDF et des images, jamais une page qu'un navigateur exécuterait. */
+const FEUILLES_MAX_PAR_ACTIVITE = 10;
+const FEUILLE_TAILLE_MAX = 10 * 1024 * 1024;
+
+const feuilleUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: FEUILLE_TAILLE_MAX, files: FEUILLES_MAX_PAR_ACTIVITE },
+});
+
+function typeDeFeuille(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  const debut = buffer.subarray(0, 12);
+  if (debut.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+  if (debut[0] === 0xff && debut[1] === 0xd8 && debut[2] === 0xff) return "image/jpeg";
+  if (debut.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (debut.subarray(0, 4).toString("latin1") === "RIFF" && debut.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  /* Photos d'iPhone : HEIC / HEIF. */
+  if (debut.subarray(4, 8).toString("latin1") === "ftyp" && /^(heic|heix|hevc|mif1|msf1|heif)$/.test(debut.subarray(8, 12).toString("latin1"))) return "image/heic";
+  return null;
+}
+
+async function activitePourFeuilles(id) {
+  await feuillesPretes();
+  const { rows } = await pool.query("SELECT id, title, partner_id, coach_id FROM activities WHERE id = $1", [id]);
+  return rows[0] || null;
+}
+
+router.get("/:id/feuilles", authMiddleware, async (req, res) => {
+  try {
+    const activite = await activitePourFeuilles(req.params.id);
+    if (!activite) return res.status(404).json({ error: "Activité introuvable" });
+    if (!(await peutConsulter(req, activite))) return res.status(403).json({ error: "Accès refusé" });
+    const { rows } = await pool.query(
+      `SELECT id, nom_fichier, mime_type, taille, depose_par, depose_par_nom, depose_le
+         FROM activite_feuilles_presence WHERE activity_id = $1 ORDER BY depose_le ASC, id ASC`,
+      [activite.id]
+    );
+    res.json({ feuilles: rows, max: FEUILLES_MAX_PAR_ACTIVITE, taille_max: FEUILLE_TAILLE_MAX });
+  } catch (err) {
+    console.error("[FEUILLES LIST]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+router.post("/:id/feuilles", authMiddleware, requireWriteAccess, (req, res, next) => {
+  feuilleUpload.array("feuilles", FEUILLES_MAX_PAR_ACTIVITE)(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === "LIMIT_FILE_SIZE"
+      ? "Fichier trop lourd : 10 Mo au plus par feuille."
+      : err.code === "LIMIT_FILE_COUNT"
+        ? `${FEUILLES_MAX_PAR_ACTIVITE} feuilles au plus par envoi.`
+        : "Fichier refusé.";
+    return res.status(400).json({ error: message });
+  });
+}, async (req, res) => {
+  try {
+    const activite = await activitePourFeuilles(req.params.id);
+    if (!activite) return res.status(404).json({ error: "Activité introuvable" });
+    if (!isOwner(req, activite)) return res.status(403).json({ error: "Accès refusé" });
+    const fichiers = req.files || [];
+    if (!fichiers.length) return res.status(400).json({ error: "Aucun fichier reçu." });
+
+    const refuses = fichiers.filter((f) => !typeDeFeuille(f.buffer)).map((f) => f.originalname);
+    if (refuses.length) {
+      return res.status(400).json({
+        error: `Seuls les PDF et les images (JPEG, PNG, WebP, HEIC) sont acceptés : ${refuses.join(", ")}.`,
+      });
+    }
+
+    const { rows: [{ n }] } = await pool.query(
+      "SELECT COUNT(*)::int AS n FROM activite_feuilles_presence WHERE activity_id = $1",
+      [activite.id]
+    );
+    if (n + fichiers.length > FEUILLES_MAX_PAR_ACTIVITE) {
+      return res.status(400).json({
+        error: `${FEUILLES_MAX_PAR_ACTIVITE} feuilles au plus par activité : il en reste ${Math.max(0, FEUILLES_MAX_PAR_ACTIVITE - n)} à ajouter.`,
+      });
+    }
+
+    const nom = req.user.full_name || req.user.email || null;
+    const ajoutees = [];
+    for (const f of fichiers) {
+      const { rows: [ligne] } = await pool.query(
+        `INSERT INTO activite_feuilles_presence
+           (activity_id, nom_fichier, mime_type, taille, data, depose_par, depose_par_nom)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, nom_fichier, mime_type, taille, depose_par, depose_par_nom, depose_le`,
+        [activite.id, String(f.originalname || "feuille").slice(0, 200), typeDeFeuille(f.buffer),
+          f.size, f.buffer, req.user.id, nom]
+      );
+      ajoutees.push(ligne);
+    }
+    logAudit(req, "CREATE", "activite_feuilles_presence", activite.id, activite.title, {
+      feuilles: ajoutees.map((f) => f.nom_fichier),
+    });
+    res.json({ ajoutees });
+  } catch (err) {
+    console.error("[FEUILLES UPLOAD]", err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+router.get("/:id/feuilles/:feuilleId", authMiddleware, async (req, res) => {
+  try {
+    const activite = await activitePourFeuilles(req.params.id);
+    if (!activite) return res.status(404).json({ error: "Activité introuvable" });
+    if (!(await peutConsulter(req, activite))) return res.status(403).json({ error: "Accès refusé" });
+    const { rows } = await pool.query(
+      "SELECT nom_fichier, mime_type, data FROM activite_feuilles_presence WHERE id = $1 AND activity_id = $2",
+      [req.params.feuilleId, activite.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Feuille introuvable" });
+    const { nom_fichier, mime_type, data } = rows[0];
+    const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const type = typeDeFeuille(buffer) || "application/octet-stream";
+    res.setHeader("Content-Type", type === mime_type ? type : "application/octet-stream");
+    res.setHeader("Content-Length", buffer.length);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.setHeader(
+      "Content-Disposition",
+      `${req.query.telecharger ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(nom_fichier)}`
+    );
+    res.end(buffer);
+  } catch (err) {
+    console.error("[FEUILLE SERVE]", err);
+    if (!res.headersSent) res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Retirer une feuille : celui qui l'a déposée, ou un administrateur. */
+router.delete("/:id/feuilles/:feuilleId", authMiddleware, requireWriteAccess, async (req, res) => {
+  try {
+    const activite = await activitePourFeuilles(req.params.id);
+    if (!activite) return res.status(404).json({ error: "Activité introuvable" });
+    if (!isOwner(req, activite)) return res.status(403).json({ error: "Accès refusé" });
+    const { rows } = await pool.query(
+      "SELECT nom_fichier, depose_par FROM activite_feuilles_presence WHERE id = $1 AND activity_id = $2",
+      [req.params.feuilleId, activite.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Feuille introuvable" });
+    if (req.user.role !== "admin" && rows[0].depose_par !== req.user.id) {
+      return res.status(403).json({ error: "Seul celui qui l'a déposée, ou un administrateur, peut la retirer." });
+    }
+    await pool.query("DELETE FROM activite_feuilles_presence WHERE id = $1", [req.params.feuilleId]);
+    logAudit(req, "DELETE", "activite_feuilles_presence", activite.id, activite.title, { feuille: rows[0].nom_fichier });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[FEUILLE DELETE]", err);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
