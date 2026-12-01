@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
@@ -267,7 +267,7 @@ function Controles({ controles }) {
   );
 }
 
-function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
+function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy, retourPath }) {
   const [detail, setDetail] = useState(false);
   const [liste, setListe] = useState(false);
   const alertes = a.controles?.alertes || [];
@@ -276,11 +276,11 @@ function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
   const decidee = a.reliability_status !== "a_verifier";
 
   return (
-    <article className="card-solid space-y-3 p-4" aria-label={a.title}>
+    <article id={`fiabilite-activity-${a.id}`} className="card-solid space-y-3 p-4 scroll-mt-24" aria-label={a.title}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={`/activities/${a.id}`} state={retourVers("/fiabilite", "Retour à la fiabilité")} className="font-semibold text-slate-900 hover:text-orange-700 hover:underline">
+            <Link to={`/activities/${a.id}`} state={retourVers(retourPath, "Retour à la fiabilité")} className="font-semibold text-slate-900 hover:text-orange-700 hover:underline">
               {a.title}
             </Link>
             <StatutValidation statut={a.reliability_status} type={a.validation_type} corrigeeLe={a.corrigee_le} score={a.reliability_score} admin />
@@ -365,7 +365,7 @@ function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
           <Table className="h-3 w-3" />
           {liste ? "Masquer la liste" : "Voir la liste des participants"}
         </button>
-        <Link to={`/activities/${a.id}`} state={retourVers("/fiabilite", "Retour à la fiabilité")} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700">
+        <Link to={`/activities/${a.id}`} state={retourVers(retourPath, "Retour à la fiabilité")} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700">
           <ExternalLink className="h-3 w-3" /> Ouvrir l&apos;activité
         </Link>
       </div>
@@ -385,11 +385,17 @@ function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
 
 function Validation() {
   const toast = useToast();
-  const [onglet, setOnglet] = useState("a_verifier");
-  const [partnerFilter, setPartnerFilter] = useState("");
-  const [deviceFilter, setDeviceFilter] = useState("");
-  const [coachFilter, setCoachFilter] = useState("");
-  const [search, setSearch] = useState("");
+  const location = useLocation();
+  const paramsInitial = new URLSearchParams(location.search);
+  const [onglet, setOnglet] = useState(() => paramsInitial.get("tab") || "a_verifier");
+  const [partnerFilter, setPartnerFilter] = useState(() => paramsInitial.get("partner_id") || "");
+  const [deviceFilter, setDeviceFilter] = useState(() => paramsInitial.get("device_id") || "");
+  const [coachFilter, setCoachFilter] = useState(() => paramsInitial.get("coach_id") || "");
+  const [search, setSearch] = useState(() => paramsInitial.get("search") || "");
+  const initialOffset = useRef(Math.max(0, Number(paramsInitial.get("offset")) || 0));
+  const firstQueueLoad = useRef(true);
+  const queueHasItems = useRef(false);
+  const [baseOffset, setBaseOffset] = useState(initialOffset.current);
   const [partners, setPartners] = useState([]);
   const [devices, setDevices] = useState([]);
   const [coaches, setCoaches] = useState([]);
@@ -414,7 +420,15 @@ function Validation() {
     try {
       const res = await api.get("/reliability/queue", { params: { status: onglet, limit: PAGE, offset: decalage, partner_id: partnerFilter, device_id: deviceFilter, coach_id: coachFilter, search } });
       setTotal(res.data.total);
-      setItems((avant) => (decalage ? [...avant, ...res.data.activites] : res.data.activites));
+      if (decalage === 0) {
+        setBaseOffset(0);
+        queueHasItems.current = Boolean(res.data.activites.length);
+        setItems(res.data.activites);
+      } else {
+        if (!queueHasItems.current) setBaseOffset(decalage);
+        queueHasItems.current = Boolean(res.data.activites.length) || queueHasItems.current;
+        setItems((avant) => [...avant, ...res.data.activites]);
+      }
     } catch (err) {
       toast.error(err?.response?.data?.error || "Impossible de charger la file.");
     } finally {
@@ -422,7 +436,29 @@ function Validation() {
     }
   }, [onglet, partnerFilter, deviceFilter, coachFilter, search, toast]);
 
-  useEffect(() => { charger(0); }, [charger]);
+  useEffect(() => {
+    const offset = firstQueueLoad.current ? initialOffset.current : 0;
+    firstQueueLoad.current = false;
+    charger(offset);
+  }, [charger]);
+
+  useEffect(() => {
+    if (loading || !location.hash || !items.length) return;
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target) requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }, [items, loading, location.hash]);
+
+  const retourPourActivite = (activityId, itemIndex) => {
+    const query = new URLSearchParams();
+    query.set("tab", onglet);
+    if (partnerFilter) query.set("partner_id", partnerFilter);
+    if (deviceFilter) query.set("device_id", deviceFilter);
+    if (coachFilter) query.set("coach_id", coachFilter);
+    if (search) query.set("search", search);
+    const offset = Math.floor((baseOffset + itemIndex) / PAGE) * PAGE;
+    if (offset) query.set("offset", String(offset));
+    return `/fiabilite?${query.toString()}#fiabilite-activity-${activityId}`;
+  };
 
   const agir = async (a, chemin, corps, message) => {
     setBusyId(a.id);
@@ -511,11 +547,12 @@ function Validation() {
             {onglet === "a_verifier" ? "Rien à valider pour le moment." : "Aucune activité dans cette catégorie."}
           </div>
         )}
-        {items.map((a) => (
+        {items.map((a, index) => (
           <ActivityRow
             key={a.id}
             a={a}
             busy={busyId === a.id}
+            retourPath={retourPourActivite(a.id, index)}
             onValider={(x) => agir(x, "validate", {}, `« ${x.title} » validée.`)}
             onSignaler={(x) => { setModeRemarque("signal"); setRejet(x); setMotif(""); }}
             onRejeter={(x) => { setModeRemarque("reject"); setRejet(x); setMotif(""); }}
