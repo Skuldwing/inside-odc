@@ -8,6 +8,7 @@ const authMiddleware = require("../middleware/auth.middleware");
 const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability } = require("../services/reliability");
 const { apresModification } = require("../services/journalActivite");
+const { cacheeAuPartenaire } = require("../services/activitesDeCoach");
 const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule");
 
 const { repetitionsDans } = require("../services/nomsDoublons");
@@ -1021,7 +1022,7 @@ router.post("/participants/:activityId", authMiddleware, upload.single("file"), 
     if (activityResult.rows.length === 0) return res.status(404).json({ error: "Activite introuvable" });
 
     const activity = activityResult.rows[0];
-    if (req.user.role === "partner" && activity.partner_id !== req.user.partner_id)
+    if (req.user.role === "partner" && (activity.partner_id !== req.user.partner_id || cacheeAuPartenaire(activity)))
       return res.status(403).json({ error: "Acces refuse" });
     if (req.user.role === "coach" && activity.coach_id !== req.user.id)
       return res.status(403).json({ error: "Acces refuse" });
@@ -1128,7 +1129,7 @@ router.post("/direct/:activityId", authMiddleware, upload.single("file"), async 
     if (!activityResult.rows.length) return res.status(404).json({ error: "Activite introuvable" });
 
     const activity = activityResult.rows[0];
-    if (req.user.role === "partner" && activity.partner_id !== req.user.partner_id)
+    if (req.user.role === "partner" && (activity.partner_id !== req.user.partner_id || cacheeAuPartenaire(activity)))
       return res.status(403).json({ error: "Acces refuse" });
     if (req.user.role === "coach" && activity.coach_id !== req.user.id)
       return res.status(403).json({ error: "Acces refuse" });

@@ -24,6 +24,7 @@ const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
    revue des doublons, et elle doit le rester. */
 const { reunir } = require("../services/identite");
 const { analyserDoublons } = require("../services/doublonsListe");
+const { cacheeAuPartenaire, sansActivitesDeCoach } = require("../services/activitesDeCoach");
 const { generateActivityReport, REPORT_TYPES } = require("../services/activityReport");
 
 const router = express.Router();
@@ -191,7 +192,10 @@ function suivreModifications(req, res, next) {
 function isOwner(req, activity) {
   if (req.user.role === "admin") return true;
   if (req.user.partner_id != null && req.user.role !== "coach") {
-    return String(activity.partner_id) === String(req.user.partner_id);
+    /* Une activité animée par un coach / formateur lui est cachée, même
+       rattachée à sa structure (services/activitesDeCoach.js). */
+    return String(activity.partner_id) === String(req.user.partner_id)
+      && !cacheeAuPartenaire(activity);
   }
   if (req.user.role === "partner") return false;
   if (req.user.role === "coach") return activity.coach_id === req.user.id;
@@ -300,7 +304,9 @@ router.get("/", authMiddleware, async (req, res) => {
       (linkedPartnerId != null && !["admin", "coach"].includes(accessRole));
     if (partnerScoped) {
       if (!linkedPartnerId) return res.json([]);
-      query += " WHERE a.partner_id = $1";
+      /* Pas les activités animées par un coach / formateur, même rattachées
+         à sa structure : pour le moment, il ne les voit pas. */
+      query += " WHERE a.partner_id = $1" + sansActivitesDeCoach("a");
       params.push(linkedPartnerId);
     } else if (accessRole === "coach") {
       query += " WHERE a.coach_id = $1";
