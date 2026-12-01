@@ -37,12 +37,27 @@ router.get("/queue", async (req, res) => {
             ? "WHERE a.reliability_status = $1"
             : "WHERE a.reliability_status = 'a_verifier'";
     const params = status !== "all" && validStatuses.includes(status) ? [status] : [];
+    const conditions = where ? [where.replace(/^WHERE\s+/i, "")] : [];
+    const addFilter = (column, value, operator = "=") => {
+      if (value === undefined || value === "" || value === "aucun" || value === "avec" || value === "sans") return;
+      params.push(value);
+      conditions.push(`${column} ${operator} $${params.length}`);
+    };
+    addFilter("COALESCE(a.partner_id, u.partner_id)", req.query.partner_id);
+    addFilter("a.device_id", req.query.device_id);
+    addFilter("a.coach_id", req.query.coach_id);
+    if (req.query.partner_id === "aucun") conditions.push("COALESCE(a.partner_id, u.partner_id) IS NULL");
+    if (req.query.device_id === "aucun") conditions.push("a.device_id IS NULL");
+    if (req.query.coach_id === "avec") conditions.push("a.coach_id IS NOT NULL");
+    if (req.query.coach_id === "sans") conditions.push("a.coach_id IS NULL");
+    const whereFiltres = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const limite = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
     const decalage = Math.max(Number(req.query.offset) || 0, 0);
 
     const result = await pool.query(
       `
       SELECT a.id, a.title, a.activity_date, a.mode, a.participants_manual,
+             a.partner_id, a.device_id, a.coach_id,
              a.reliability_score, a.reliability_status, a.reliability_manual_override,
              a.reliability_details, a.duplicate_of, dup.title AS duplicate_of_title,
              a.validation_origine, a.validation_le, a.validation_effectif, a.validation_motif,
@@ -61,13 +76,13 @@ router.get("/queue", async (req, res) => {
         SELECT activity_id, COUNT(*)::int AS participants_count
         FROM activity_participants GROUP BY activity_id
       ) ap ON ap.activity_id = a.id
-      ${where}
+      ${whereFiltres}
       ORDER BY (a.validation_origine IN ('reouverte', 'resoumise', 'corrigee')) DESC NULLS LAST, a.activity_date DESC, a.id DESC
       LIMIT ${limite} OFFSET ${decalage}
       `,
       params
     );
-    const totalRes = await pool.query(`SELECT COUNT(*)::int AS n FROM activities a ${where}`, params);
+    const totalRes = await pool.query(`SELECT COUNT(*)::int AS n FROM activities a LEFT JOIN users u ON a.coach_id = u.id ${whereFiltres}`, params);
     /* Les contrôles automatiques de chaque activité affichée. */
     const controles = await controlerActivites(result.rows.map((r) => r.id));
     res.json({

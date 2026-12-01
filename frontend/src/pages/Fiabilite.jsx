@@ -380,6 +380,12 @@ function ActivityRow({ a, onValider, onSignaler, onRejeter, onAnnuler, busy }) {
 function Validation() {
   const toast = useToast();
   const [onglet, setOnglet] = useState("a_verifier");
+  const [partnerFilter, setPartnerFilter] = useState("");
+  const [deviceFilter, setDeviceFilter] = useState("");
+  const [coachFilter, setCoachFilter] = useState("");
+  const [partners, setPartners] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [coaches, setCoaches] = useState([]);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -390,10 +396,16 @@ function Validation() {
   const [modeRemarque, setModeRemarque] = useState("reject");
   const [motif, setMotif] = useState("");
 
+  useEffect(() => {
+    api.get("/partners").then((res) => setPartners(res.data || [])).catch(() => setPartners([]));
+    api.get("/devices").then((res) => setDevices(res.data || [])).catch(() => setDevices([]));
+    api.get("/users/coaches").then((res) => setCoaches(res.data || [])).catch(() => setCoaches([]));
+  }, []);
+
   const charger = useCallback(async (decalage = 0) => {
     setLoading(true);
     try {
-      const res = await api.get("/reliability/queue", { params: { status: onglet, limit: PAGE, offset: decalage } });
+      const res = await api.get("/reliability/queue", { params: { status: onglet, limit: PAGE, offset: decalage, partner_id: partnerFilter, device_id: deviceFilter, coach_id: coachFilter } });
       setTotal(res.data.total);
       setItems((avant) => (decalage ? [...avant, ...res.data.activites] : res.data.activites));
     } catch (err) {
@@ -401,7 +413,7 @@ function Validation() {
     } finally {
       setLoading(false);
     }
-  }, [onglet, toast]);
+  }, [onglet, partnerFilter, deviceFilter, coachFilter, toast]);
 
   useEffect(() => { charger(0); }, [charger]);
 
@@ -455,6 +467,21 @@ function Validation() {
             {t.label}
           </button>
         ))}
+      </div>
+
+      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3" aria-label="Filtrer les activités par structure">
+        <select className="select bg-white" value={partnerFilter} onChange={(event) => setPartnerFilter(event.target.value)} aria-label="Filtrer par partenaire">
+          <option value="">Tous les partenaires</option><option value="aucun">Sans partenaire</option>
+          {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+        </select>
+        <select className="select bg-white" value={deviceFilter} onChange={(event) => setDeviceFilter(event.target.value)} aria-label="Filtrer par dispositif">
+          <option value="">Tous les dispositifs</option><option value="aucun">Sans dispositif</option>
+          {devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+        </select>
+        <select className="select bg-white" value={coachFilter} onChange={(event) => setCoachFilter(event.target.value)} aria-label="Filtrer par coach ou formateur">
+          <option value="">Tous les coachs / formateurs</option><option value="avec">Avec coach</option><option value="sans">Sans coach</option>
+          {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.full_name || coach.name}</option>)}
+        </select>
       </div>
 
       <div className="flex items-center justify-between">
