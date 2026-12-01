@@ -2,6 +2,7 @@ const express = require("express");
 const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
 const { conditionsDeRecherche } = require("../services/rechercheTexte");
+const { sansActivitesDeCoach } = require("../services/activitesDeCoach");
 
 const router = express.Router();
 
@@ -63,6 +64,8 @@ router.get("/", authMiddleware, async (req, res) => {
     /* ── Activites ── */
     {
       const scope = activityScope(user, "a");
+      /* Comme sa liste : pas les activités animées par un coach / formateur. */
+      if (scope && user.role === "partner") scope.clause += sansActivitesDeCoach("a");
       const { params, clause } = build([needle], scope);
       jobs.push({
         type: "activite",
