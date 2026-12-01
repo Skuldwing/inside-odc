@@ -58,6 +58,7 @@ const { ensureGenreSource } = require("./migrations/genreSource");
 const { ensureGoto27Acces } = require("./migrations/goto27Acces");
 const { validationPrete } = require("./migrations/validationActivites");
 const { journalPret } = require("./migrations/journalActivite");
+const { feuillesPretes } = require("./migrations/feuillesPresence");
 const { contreVerificationPrete } = require("./migrations/contreVerification");
 const { rattachementCoachPret } = require("./migrations/rattachementCoach");
 const modelesAttestationRoutes = require("./routes/modelesAttestation.routes");
@@ -1036,6 +1037,17 @@ pool.query(`
     console.log("Migration OK: journal des activités");
   } catch (e) {
     console.error("Migration journal des activités ECHOUEE :", e.message);
+  }
+})();
+
+/* ── Feuilles de présence signées, jointes aux activités ──
+   Voir migrations/feuillesPresence.js. */
+(async () => {
+  try {
+    await feuillesPretes();
+    console.log("Migration OK: feuilles de présence");
+  } catch (e) {
+    console.error("Migration feuilles de présence ECHOUEE :", e.message);
   }
 })();
 

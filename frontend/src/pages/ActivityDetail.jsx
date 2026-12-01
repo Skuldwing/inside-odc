@@ -50,6 +50,29 @@ import RevueDoublons, {
   fusionsDepuis,
 } from "../components/import/RevueDoublons";
 import StatutValidation from "../components/StatutValidation";
+import FeuillesPresence from "../components/FeuillesPresence";
+
+/* Une photo trop grande est redessinée à 1920 px au plus, en JPEG : quelques
+   centaines de Ko au lieu de plusieurs Mo, et sous la limite du serveur.
+   Ce que le navigateur ne sait pas décoder (HEIC sur Chrome) part tel quel. */
+const PHOTO_COTE_MAX = 1920;
+async function reduirePhoto(fichier) {
+  if (!fichier.type.startsWith("image/") || fichier.size <= 1.5 * 1024 * 1024) return fichier;
+  try {
+    const image = await createImageBitmap(fichier);
+    const ratio = Math.min(1, PHOTO_COTE_MAX / Math.max(image.width, image.height));
+    const toile = document.createElement("canvas");
+    toile.width = Math.round(image.width * ratio);
+    toile.height = Math.round(image.height * ratio);
+    toile.getContext("2d").drawImage(image, 0, 0, toile.width, toile.height);
+    const blob = await new Promise((ok) => toile.toBlob(ok, "image/jpeg", 0.85));
+    if (!blob || blob.size >= fichier.size) return fichier;
+    const nom = fichier.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], nom, { type: "image/jpeg" });
+  } catch {
+    return fichier;
+  }
+}
 
 function formatDate(iso) {
   if (!iso) return "—";
@@ -902,17 +925,23 @@ export default function ActivityDetail() {
     }
   };
 
+  /* Le serveur attend le champ « photos » : le bouton envoyait « photo »,
+     et chaque ajout échouait. Une photo de téléphone dépasse souvent la
+     limite de 3 Mo : on la réduit d'abord dans le navigateur. */
   const handlePhotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append("photo", file);
+    const fichiers = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!fichiers.length) return;
     setUploadingPhoto(true);
     try {
-      await api.post(`/activities/${id}/photos`, fd, {
+      const fd = new FormData();
+      for (const f of fichiers) fd.append("photos", await reduirePhoto(f));
+      const { data } = await api.post(`/activities/${id}/photos`, fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      toast.success("Photo ajoutée avec succès !");
+      const n = data?.inserted?.length ?? fichiers.length;
+      toast.success(n > 1 ? `${n} photos ajoutées.` : "Photo ajoutée avec succès !");
+      if (data?.skipped) toast.error(`${data.skipped} photo${data.skipped > 1 ? "s" : ""} non ajoutée${data.skipped > 1 ? "s" : ""} : limite par activité atteinte.`);
       fetchDetail();
     } catch (err) {
       toast.error(err?.response?.data?.error || "Erreur lors de l'ajout de la photo.");
@@ -2581,6 +2610,7 @@ export default function ActivityDetail() {
                     <input
                       type="file"
                       accept="image/*"
+                      multiple
                       onChange={handlePhotoUpload}
                       disabled={uploadingPhoto}
                       className="hidden"
@@ -2616,6 +2646,9 @@ export default function ActivityDetail() {
                 </div>
               )}
             </div>
+
+            {/* Feuilles de présence signées : le scan ou la photo de l'original. */}
+            <FeuillesPresence activityId={id} enLecture={enLecture} onChange={fetchDetail} />
 
             {/* Activity Report — Génération + gestion */}
             <div className="card p-5 space-y-4">
