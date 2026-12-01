@@ -24,15 +24,29 @@
  */
 
 const { RETENU_PAR_ACTIVITE } = require("./retenuCoach");
+const { comptee, rejeteeEnAttente } = require("./activitesRejetees");
 
 /**
+ * Les inscriptions hors des chiffres, que la page Participants ne montre pas.
+ *
+ * La réserve, et désormais aussi les listes des activités rejetées tant
+ * qu'elles ne sont pas revalidées (services/activitesRejetees.js). Une
+ * activité rejetée n'entre pas dans le rang de la réserve : elle n'entame pas
+ * l'objectif du partenaire.
+ *
  * @param {boolean} reservePresente  la colonne partners.reserve_activee existe
  * @returns {string} une requête qui rend (activity_id, participant_id, motif)
- *   pour chaque inscription en réserve — motif « coach » ou « partenaire ».
+ *   pour chaque inscription hors des chiffres — motif « coach » ou
+ *   « partenaire » (la réserve), ou « rejetee ».
  */
 function lignesEnReserve(reservePresente = true) {
   const liberee = reservePresente ? "COALESCE(pr.reserve_activee, 0)" : "0";
   return `
+    SELECT ap.activity_id, ap.participant_id, 'rejetee' AS motif
+    FROM activity_participants ap
+    JOIN activities a ON a.id = ap.activity_id
+    WHERE ${rejeteeEnAttente("a")}
+    UNION ALL
     SELECT z.activity_id, z.participant_id,
            CASE WHEN z.reserve_coach THEN 'coach' ELSE 'partenaire' END AS motif
     FROM (
@@ -52,6 +66,7 @@ function lignesEnReserve(reservePresente = true) {
         JOIN activities a ON a.id = ap.activity_id
         LEFT JOIN users uc ON uc.id = a.coach_id
         JOIN (${RETENU_PAR_ACTIVITE}) r ON r.activity_id = a.id
+        WHERE ${comptee("a")}
       ) h
     ) z
     LEFT JOIN partners pr ON pr.id = z.partner_id
@@ -65,6 +80,7 @@ function lignesEnReserve(reservePresente = true) {
 module.exports = { lignesEnReserve };
 
 const pool = require("../db");
+const { journalPret } = require("../migrations/journalActivite");
 
 /* « reserve_activee » n'existe qu'après la migration de démarrage : on regarde
    le catalogue avant de composer la requête, comme le tableau de bord. */
@@ -85,6 +101,8 @@ async function colonneReservePresente() {
  * seule), pour décider de la libérer en connaissance de cause.
  */
 async function reservePourLaPage(req) {
+  /* validation_type, lu par la règle des activités rejetées. */
+  await journalPret();
   const demande = req.user?.role === "admin" ? String(req.query?.reserve || "") : "";
   const mode = demande === "avec" ? "inclure" : demande === "seule" ? "seule" : "exclure";
   return { sql: lignesEnReserve(await colonneReservePresente()), mode };

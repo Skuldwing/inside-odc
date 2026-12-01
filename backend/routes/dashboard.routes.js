@@ -5,7 +5,21 @@ const { plafonnerObjectif } = require("../services/reservePartenaire");
 
 const { RETENU_PAR_ACTIVITE } = require("../services/retenuCoach");
 const { CAS_ZONE } = require("../services/budget");
+const { comptee, rejeteeEnAttente } = require("../services/activitesRejetees");
+const { journalPret } = require("../migrations/journalActivite");
 const router = express.Router();
+
+/* Les chiffres écartent les activités rejetées tant qu'elles ne sont pas
+   revalidées (services/activitesRejetees.js) : la règle lit validation_type,
+   que pose la migration du journal. */
+router.use(async (_req, _res, next) => {
+  try {
+    await journalPret();
+  } catch (e) {
+    console.warn("[DASHBOARD] journal pas prêt :", e.message);
+  }
+  next();
+});
 
 /* « reserve_activee » n'existe pas avant la migration de demarrage, et le
    tableau de bord est la premiere page que tout le monde ouvre : on ne veut pas
@@ -71,12 +85,18 @@ function buildFilters(req) {
     params.push(gender);
   }
 
-  return { where, params, year, from, to, partnerId, coachId };
+  /* Une activité rejetée ne compte pas tant qu'un administrateur ne l'a pas
+     revalidée. « whereToutes » la garde : la qualité des données porte sur
+     toutes les activités, et le rapprochement dit combien sont écartées. */
+  const whereToutes = where;
+  where += ` AND ${comptee("a")}`;
+
+  return { where, whereToutes, params, year, from, to, partnerId, coachId };
 }
 
 router.get("/summary", authMiddleware, async (req, res) => {
   try {
-    const { where, params, year, from, to, partnerId } = buildFilters(req);
+    const { where, whereToutes, params, year, from, to, partnerId } = buildFilters(req);
 
     const [durationColCheck, participantsManualColCheck, reservePresente] = await Promise.all([
       pool.query(`
@@ -362,7 +382,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
                COUNT(*) FILTER (WHERE a.partner_id IS NULL AND uc_q.partner_id IS NULL)::int AS missing_partner
         FROM activities a
         LEFT JOIN users uc_q ON uc_q.id = a.coach_id
-        WHERE ${where.replace(
+        WHERE ${whereToutes.replace(
           / AND part\.genre = \$(\d+)/,
           " AND EXISTS (SELECT 1 FROM activity_participants apg JOIN participants part ON part.id = apg.participant_id WHERE apg.activity_id = a.id AND part.genre = $$$1)"
         )}
@@ -612,13 +632,17 @@ router.get("/summary", authMiddleware, async (req, res) => {
       const CONDITION_DATES = "a.activity_date BETWEEN $1 AND LEAST($2::date, CURRENT_DATE)";
       /* Les mêmes filtres (partenaire, dispositif, genre), toutes dates. Les
          deux bornes restent citées pour que la requête garde ses paramètres. */
-      const sansDates = where.replace(
+      /* Toutes les listes, activités rejetées comprises : elles sont retirées
+         sur une ligne à part, pour que l'administrateur voie ce qu'elles
+         pèsent en attendant leur correction et leur validation. */
+      const sansDates = whereToutes.replace(
         CONDITION_DATES,
         "($1::date IS NULL OR $2::date IS NULL OR TRUE)"
       );
       const { rows: [h] } = await pool.query(
         `SELECT COUNT(ap.participant_id)::int AS toutes,
-                COUNT(ap.participant_id) FILTER (WHERE a.activity_date > CURRENT_DATE)::int AS a_venir
+                COUNT(ap.participant_id) FILTER (WHERE ${rejeteeEnAttente("a")})::int AS rejetees,
+                COUNT(ap.participant_id) FILTER (WHERE a.activity_date > CURRENT_DATE AND ${comptee("a")})::int AS a_venir
            FROM activities a
            JOIN activity_participants ap ON ap.activity_id = a.id
            LEFT JOIN participants part ON part.id = ap.participant_id
@@ -628,7 +652,8 @@ router.get("/summary", authMiddleware, async (req, res) => {
       const periode = Number(totals.participants || 0) + Number(totals.reserve_coachs || 0);
       rapprochement = {
         inscriptions_toutes_periodes: h.toutes,
-        hors_periode: Math.max(0, h.toutes - h.a_venir - periode),
+        rejetees: h.rejetees,
+        hors_periode: Math.max(0, h.toutes - h.rejetees - h.a_venir - periode),
         a_venir: h.a_venir,
         inscriptions_periode: periode,
         reserve_coachs: Number(totals.reserve_coachs || 0),

@@ -24,7 +24,14 @@
  *
  * Renvoie, pour chaque activité : participations (le compte brut), retenu, et
  * coach_id quand l'activité est celle d'un coach.
+ *
+ * Une activité rejetée, tant qu'elle n'est pas revalidée, compte pour zéro
+ * (services/activitesRejetees.js) : ni pour elle-même, ni dans l'objectif du
+ * coach qu'elle aurait sinon entamé. Les requêtes qui l'utilisent attendent
+ * journalPret().
  */
+const { comptee } = require("./activitesRejetees");
+
 const RETENU_PAR_ACTIVITE = `
   SELECT x.id AS activity_id,
          x.coach_id,
@@ -45,7 +52,7 @@ const RETENU_PAR_ACTIVITE = `
     LEFT JOIN users uc ON uc.id = a.coach_id AND uc.role = 'coach'
     LEFT JOIN (
       SELECT activity_id, COUNT(*)::int AS n FROM activity_participants GROUP BY activity_id
-    ) c ON c.activity_id = a.id
+    ) c ON c.activity_id = a.id AND ${comptee("a")}
   ) x
 `;
 

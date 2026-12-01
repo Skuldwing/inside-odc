@@ -5,6 +5,8 @@ const requireAdmin = require("../middleware/role.middleware");
 const requireAdminPin = require("../middleware/pin.middleware");
 const { logAudit } = require("../services/audit");
 const { ensureCoachDevicesSchema, tableAbsente } = require("../migrations/coachDevices");
+const { comptee } = require("../services/activitesRejetees");
+const { journalPret } = require("../migrations/journalActivite");
 
 const router = express.Router();
 
@@ -23,7 +25,7 @@ router.get("/", authMiddleware, async (req, res) => {
         FROM devices d
         JOIN user_devices ud ON ud.device_id = d.id
         LEFT JOIN activities a ON a.device_id = d.id
-        LEFT JOIN activity_participants ap ON ap.activity_id = a.id
+        LEFT JOIN activity_participants ap ON ap.activity_id = a.id AND ${comptee("a")}
         WHERE ud.user_id = $1
         GROUP BY d.id
         ORDER BY d.name
@@ -37,7 +39,7 @@ router.get("/", authMiddleware, async (req, res) => {
         FROM devices d
         JOIN partner_devices pd ON pd.device_id = d.id
         LEFT JOIN activities a ON a.device_id = d.id
-        LEFT JOIN activity_participants ap ON ap.activity_id = a.id
+        LEFT JOIN activity_participants ap ON ap.activity_id = a.id AND ${comptee("a")}
         WHERE pd.partner_id = $1
         GROUP BY d.id
         ORDER BY d.name
@@ -50,11 +52,15 @@ router.get("/", authMiddleware, async (req, res) => {
                COUNT(ap.participant_id)::int AS beneficiaries_count
         FROM devices d
         LEFT JOIN activities a ON a.device_id = d.id
-        LEFT JOIN activity_participants ap ON ap.activity_id = a.id
+        LEFT JOIN activity_participants ap ON ap.activity_id = a.id AND ${comptee("a")}
         GROUP BY d.id
         ORDER BY d.name
       `;
     }
+
+    /* Les bénéficiaires d'une activité rejetée ne comptent pas tant qu'elle
+       n'est pas revalidée (services/activitesRejetees.js). */
+    await journalPret();
 
     let result;
     try {

@@ -594,6 +594,11 @@ function Validation() {
             « {rejet?.title} » — le partenaire verra ce commentaire sur son activité, sans pouvoir l&apos;effacer.
             L&apos;activité passe en rouge ; sa première correction la remettra en attente de validation.
           </p>
+          <p className={`text-xs font-medium ${modeRemarque === "signal" ? "text-slate-600" : "text-red-700"}`}>
+            {modeRemarque === "signal"
+              ? "Signaler ne retire rien des chiffres : ses bénéficiaires restent comptés."
+              : "Rejeter retire ses bénéficiaires de tous les chiffres — tableau de bord, Participants — jusqu'à ce que l'activité corrigée soit validée."}
+          </p>
           <label htmlFor="motif-rejet" className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             {modeRemarque === "signal" ? "Ce qu'il faut corriger" : "Ce qui ne va pas"}
           </label>

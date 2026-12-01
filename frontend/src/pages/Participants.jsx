@@ -1918,27 +1918,46 @@ function RevueDesGroupes({ onChange }) {
 }
 
 /**
- * La réserve, masquée.
+ * Ce qui est hors des chiffres, masqué.
  *
- * Les inscriptions au-delà de l'objectif d'un partenaire ou d'un coach ne
- * comptent nulle part tant qu'un administrateur ne les a pas libérées ; elles
- * ne figurent donc pas non plus dans la liste. L'administrateur sait qu'elles
- * existent, et peut les regarder avant de décider.
+ * Deux sortes d'inscriptions ne comptent nulle part, et ne figurent donc pas
+ * non plus dans la liste :
+ *  - la réserve, au-delà de l'objectif d'un partenaire ou d'un coach, tant
+ *    qu'un administrateur ne l'a pas libérée ;
+ *  - les listes des activités rejetées, tant que l'activité n'a pas été
+ *    corrigée puis validée par un administrateur.
+ * L'administrateur sait qu'elles existent, et peut les regarder.
  */
-function ReserveMasquee({ nombre, mode, onChange }) {
+function ReserveMasquee({ nombre, rejetees = 0, mode, onChange }) {
   const choix = [
     ["", "Masquer"],
     ["avec", "Afficher avec la liste"],
-    ["seule", "Seulement la réserve"],
+    ["seule", "Seulement celles-ci"],
   ];
+  const fr = (v) => Number(v || 0).toLocaleString("fr-FR");
+  const s = (v) => (v > 1 ? "s" : "");
   return (
     <section className="flex flex-wrap items-center gap-3 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-sm text-purple-900">
-      <p className="min-w-0 flex-1">
-        <strong>{nombre.toLocaleString("fr-FR")}</strong> inscription{nombre > 1 ? "s" : ""} en réserve —
-        au-delà de l&apos;objectif d&apos;un partenaire ou d&apos;un coach —{" "}
-        {mode ? "affichée" : "masquée"}{nombre > 1 ? "s" : ""}
-        {mode ? ", signalées dans la colonne Activité." : " : elles apparaîtront quand un administrateur les libérera sur la fiche du partenaire."}
-      </p>
+      <div className="min-w-0 flex-1 space-y-1">
+        {nombre > 0 && (
+          <p>
+            <strong>{fr(nombre)}</strong> inscription{s(nombre)} en réserve —
+            au-delà de l&apos;objectif d&apos;un partenaire ou d&apos;un coach —{" "}
+            {mode ? "affichée" : "masquée"}{s(nombre)}
+            {mode ? "." : " : elles apparaîtront quand un administrateur les libérera sur la fiche du partenaire."}
+          </p>
+        )}
+        {rejetees > 0 && (
+          <p>
+            <strong>{fr(rejetees)}</strong> inscription{s(rejetees)} d&apos;activités rejetées{" "}
+            {mode ? "affichée" : "masquée"}{s(rejetees)}
+            {mode ? "." : " : elles compteront quand l'activité aura été corrigée puis validée par un administrateur."}
+          </p>
+        )}
+        {mode && (nombre > 0 || rejetees > 0) && (
+          <p className="text-xs text-purple-700">Signalées dans la colonne Activité, et toujours hors des chiffres.</p>
+        )}
+      </div>
       <div className="inline-flex overflow-hidden rounded-lg border border-purple-300" role="radiogroup" aria-label="Réserve">
         {choix.map(([valeur, libelle], i) => (
           <button
@@ -2014,6 +2033,8 @@ export default function Participants() {
   const [stats, setStats]             = useState({ male: 0, female: 0 });
   /* Administrateurs : inscriptions en réserve, non affichées par défaut. */
   const [enReserve, setEnReserve]     = useState(0);
+  /* Inscriptions des activités rejetées, hors des chiffres (administrateurs). */
+  const [enRejet, setEnRejet]         = useState(0);
   const [pages, setPages]             = useState(1);
   const [loading, setLoading]         = useState(false);
   const [error, setError]             = useState("");
@@ -2172,6 +2193,7 @@ export default function Participants() {
       setPages(d.pages || 1);
       setStats({ male: d.male || 0, female: d.female || 0 });
       setEnReserve(d.en_reserve || 0);
+      setEnRejet(d.en_rejet || 0);
     } catch {
       setError("Erreur de chargement des participants.");
       setRows([]);
@@ -2556,9 +2578,10 @@ export default function Participants() {
 
       {vue === "liste" && (
       <>
-      {isAdmin && (enReserve > 0 || filtres.reserve) && (
+      {isAdmin && (enReserve > 0 || enRejet > 0 || filtres.reserve) && (
         <ReserveMasquee
           nombre={enReserve}
+          rejetees={enRejet}
           mode={filtres.reserve}
           onChange={(v) => changerFiltre("reserve", v)}
         />
@@ -2786,7 +2809,15 @@ export default function Participants() {
                   <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>{p.statut || "-"}</td>
                   <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>
                     {p.activite || "-"}
-                    {p.en_reserve && (
+                    {p.en_reserve === "rejetee" && (
+                      <span
+                        className="ml-1.5 inline-block whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700"
+                        title="Activité rejetée : non comptée, et masquée de la liste tant qu'elle n'a pas été corrigée puis validée par un administrateur."
+                      >
+                        Activité rejetée
+                      </span>
+                    )}
+                    {p.en_reserve && p.en_reserve !== "rejetee" && (
                       <span
                         className="ml-1.5 inline-block whitespace-nowrap rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-800"
                         title="Au-delà de l'objectif : non comptée, et masquée de la liste tant qu'un administrateur ne l'a pas libérée."

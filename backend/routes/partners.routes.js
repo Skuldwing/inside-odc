@@ -11,7 +11,21 @@ const { ensureReservePartenaire } = require("../migrations/reservePartenaire");
 const { plafonnerObjectif } = require("../services/reservePartenaire");
 
 const { RETENU_PAR_ACTIVITE } = require("../services/retenuCoach");
+const { journalPret } = require("../migrations/journalActivite");
+const { comptee } = require("../services/activitesRejetees");
 const router = express.Router();
+
+/* Les comptes s'appuient sur RETENU_PAR_ACTIVITE, qui écarte les activités
+   rejetées tant qu'elles ne sont pas revalidées : la règle lit
+   validation_type, que pose la migration du journal. */
+router.use(async (_req, _res, next) => {
+  try {
+    await journalPret();
+  } catch (e) {
+    console.warn("[PARTNERS] journal pas prêt :", e.message);
+  }
+  next();
+});
 
 /* Si une migration de demarrage a echoue, ces ecrans tomberaient sur
    « colonne inconnue » sans rien expliquer. On les rejoue une fois, comme
@@ -81,6 +95,9 @@ const COMPTES_PAR_PARTENAIRE = `
     LEFT JOIN users uc ON uc.id = a.coach_id
     JOIN activity_participants ap ON ap.activity_id = a.id
     JOIN participants pa ON pa.id = ap.participant_id
+    /* Les personnes, comme les participations : sans les activités
+       rejetées en attente de validation. */
+    WHERE ${comptee("a")}
     GROUP BY 1
   ) pe ON pe.partner_id = c.partner_id
 `;

@@ -9,7 +9,20 @@ const { ensureBudget } = require("../migrations/budget");
 const { CAS_ZONE, chiffrer } = require("../services/budget");
 
 const { RETENU_PAR_ACTIVITE } = require("../services/retenuCoach");
+const { journalPret } = require("../migrations/journalActivite");
 const router = express.Router();
+
+/* Les comptes s'appuient sur RETENU_PAR_ACTIVITE, qui écarte les activités
+   rejetées tant qu'elles ne sont pas revalidées : la règle lit
+   validation_type, que pose la migration du journal. */
+router.use(async (_req, _res, next) => {
+  try {
+    await journalPret();
+  } catch (e) {
+    console.warn("[BUDGET] journal pas prêt :", e.message);
+  }
+  next();
+});
 
 /* Tout ce qui suit est reserve aux Admin +. La chaine est toujours la meme :
    connecte, administrateur, puis le cran au-dessus. On ne l'ecrit qu'une fois,

@@ -120,7 +120,8 @@ function buildFilters(req, options = {}) {
   idx = r.nextIdx;
 
   /* Une inscription en réserve n'existe pas pour la page tant qu'un
-     administrateur ne l'a pas libérée. */
+     administrateur ne l'a pas libérée ; celle d'une activité rejetée, tant
+     qu'un administrateur n'a pas validé l'activité corrigée. */
   const reserve = options.reserve || null;
   if (reserve?.mode === "exclure") conditions.push("rz.participant_id IS NULL");
   if (reserve?.mode === "seule") conditions.push("rz.participant_id IS NOT NULL");
@@ -218,8 +219,15 @@ router.get("/", authMiddleware, async (req, res) => {
         ORDER BY a.activity_date DESC, p.nom, p.prenom
         LIMIT $${nextIdx} OFFSET $${nextIdx + 1}
       `, [...params, PAGE_SIZE, offset]),
+      /* La réserve d'un côté, les listes des activités rejetées de l'autre :
+         les deux sont hors des chiffres, pas pour la même raison. */
       cachees
-        ? pool.query(`SELECT COUNT(*)::int AS n ${cachees.baseFrom}`, cachees.params)
+        ? pool.query(
+          `SELECT COUNT(*) FILTER (WHERE rz.motif <> 'rejetee')::int AS n,
+                  COUNT(*) FILTER (WHERE rz.motif = 'rejetee')::int AS rejetees
+           ${cachees.baseFrom}`,
+          cachees.params
+        )
         : Promise.resolve(null),
     ]);
 
@@ -231,7 +239,9 @@ router.get("/", authMiddleware, async (req, res) => {
       female,
       /* Administrateurs : inscriptions en réserve non libérée, et ce que la
          liste en montre (« exclure », « inclure », « seule »). */
-      ...(reserveRes ? { en_reserve: reserveRes.rows[0].n, reserve: reserve.mode } : {}),
+      ...(reserveRes
+        ? { en_reserve: reserveRes.rows[0].n, en_rejet: reserveRes.rows[0].rejetees, reserve: reserve.mode }
+        : {}),
       page,
       pages: Math.ceil(total / PAGE_SIZE),
       limit: PAGE_SIZE,

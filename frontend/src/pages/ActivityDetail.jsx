@@ -343,6 +343,11 @@ function DecisionOdc({ statut, signalee, decision, setDecision, commentaire, set
             Le partenaire verra ce commentaire sur sa fiche, sans pouvoir l&apos;effacer. L&apos;activité passe en
             rouge ; sa première correction la remettra en attente de validation.
           </p>
+          <p className={`text-xs font-medium ${decision === "signal" ? "text-slate-600" : "text-red-700"}`}>
+            {decision === "signal"
+              ? "Signaler ne retire rien des chiffres : ses bénéficiaires restent comptés."
+              : "Rejeter retire ses bénéficiaires de tous les chiffres — tableau de bord, Participants — jusqu'à ce que l'activité corrigée soit validée."}
+          </p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -1344,6 +1349,10 @@ export default function ActivityDetail() {
                         <strong>Pourquoi :</strong> {activity.validation_motif}
                       </p>
                     )}
+                    <p className="mt-1.5 text-xs font-medium text-red-800">
+                      Ses bénéficiaires ne sont plus comptés — tableau de bord, Participants — jusqu&apos;à ce
+                      qu&apos;elle soit corrigée puis validée par un administrateur ODC.
+                    </p>
                     {!isAdmin && !enLecture && (
                       <p className="mt-1.5 text-xs text-red-700/90">
                         Corrigez ce qui est demandé : modifiez l&apos;activité, complétez la liste de présences ou
@@ -1377,6 +1386,12 @@ export default function ActivityDetail() {
                         ? ` du ${formatDate(activity.validation_le || activity.commentaire_odc_le)}`
                         : ""}{" "}
                     : « {activity.attention_comment || activity.validation_motif} »
+                  </p>
+                )}
+                {activity.validation_type === "rejet" && (
+                  <p className="mt-1 text-xs font-medium text-amber-900">
+                    Rejetée avant sa correction : ses bénéficiaires ne sont pas comptés tant qu&apos;un
+                    administrateur ODC ne l&apos;a pas validée.
                   </p>
                 )}
               </div>
