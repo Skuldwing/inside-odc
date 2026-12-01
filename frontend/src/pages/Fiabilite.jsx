@@ -22,6 +22,9 @@ import {
   QrCode,
   Camera,
   ExternalLink,
+  Filter,
+  Search,
+  X,
 } from "lucide-react";
 import api from "../api";
 import { retourVers } from "../navigation/retour";
@@ -44,6 +47,7 @@ const SECTIONS = [
 
 const TABS = [
   { key: "a_verifier", label: "À vérifier" },
+  { key: "a_corriger", label: "À corriger" },
   { key: "validee", label: "Validées" },
   { key: "rejetee", label: "Rejetées" },
   { key: "historique", label: "Anciennes validations automatiques" },
@@ -383,6 +387,7 @@ function Validation() {
   const [partnerFilter, setPartnerFilter] = useState("");
   const [deviceFilter, setDeviceFilter] = useState("");
   const [coachFilter, setCoachFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [partners, setPartners] = useState([]);
   const [devices, setDevices] = useState([]);
   const [coaches, setCoaches] = useState([]);
@@ -405,7 +410,7 @@ function Validation() {
   const charger = useCallback(async (decalage = 0) => {
     setLoading(true);
     try {
-      const res = await api.get("/reliability/queue", { params: { status: onglet, limit: PAGE, offset: decalage, partner_id: partnerFilter, device_id: deviceFilter, coach_id: coachFilter } });
+      const res = await api.get("/reliability/queue", { params: { status: onglet, limit: PAGE, offset: decalage, partner_id: partnerFilter, device_id: deviceFilter, coach_id: coachFilter, search } });
       setTotal(res.data.total);
       setItems((avant) => (decalage ? [...avant, ...res.data.activites] : res.data.activites));
     } catch (err) {
@@ -413,7 +418,7 @@ function Validation() {
     } finally {
       setLoading(false);
     }
-  }, [onglet, partnerFilter, deviceFilter, coachFilter, toast]);
+  }, [onglet, partnerFilter, deviceFilter, coachFilter, search, toast]);
 
   useEffect(() => { charger(0); }, [charger]);
 
@@ -469,20 +474,24 @@ function Validation() {
         ))}
       </div>
 
-      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3" aria-label="Filtrer les activités par structure">
-        <select className="select bg-white" value={partnerFilter} onChange={(event) => setPartnerFilter(event.target.value)} aria-label="Filtrer par partenaire">
-          <option value="">Tous les partenaires</option><option value="aucun">Sans partenaire</option>
-          {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
-        </select>
-        <select className="select bg-white" value={deviceFilter} onChange={(event) => setDeviceFilter(event.target.value)} aria-label="Filtrer par dispositif">
-          <option value="">Tous les dispositifs</option><option value="aucun">Sans dispositif</option>
-          {devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
-        </select>
-        <select className="select bg-white" value={coachFilter} onChange={(event) => setCoachFilter(event.target.value)} aria-label="Filtrer par coach ou formateur">
-          <option value="">Tous les coachs / formateurs</option><option value="avec">Avec coach</option><option value="sans">Sans coach</option>
-          {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.full_name || coach.name}</option>)}
-        </select>
-      </div>
+      <section className="card-solid space-y-3 rounded-2xl border border-slate-200 p-3 shadow-sm sm:p-4" aria-label="Filtres des activités">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><Filter className="h-4 w-4 text-orange-600"/>Filtres des activités</h3>{(partnerFilter || deviceFilter || coachFilter || search) && <button type="button" onClick={() => { setPartnerFilter(""); setDeviceFilter(""); setCoachFilter(""); setSearch(""); }} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-orange-700">Tout effacer <X className="h-3.5 w-3.5"/></button>}</div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="relative block"><span className="sr-only">Rechercher une activité</span><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/><input type="search" className="input bg-white pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher une activité…"/></label>
+          <select className="select bg-white" value={partnerFilter} onChange={(event) => setPartnerFilter(event.target.value)} aria-label="Filtrer par partenaire">
+            <option value="">Tous les partenaires</option><option value="aucun">Sans partenaire</option>
+            {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+          </select>
+          <select className="select bg-white" value={deviceFilter} onChange={(event) => setDeviceFilter(event.target.value)} aria-label="Filtrer par dispositif">
+            <option value="">Tous les dispositifs</option><option value="aucun">Sans dispositif</option>
+            {devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+          </select>
+          <select className="select bg-white" value={coachFilter} onChange={(event) => setCoachFilter(event.target.value)} aria-label="Filtrer par coach ou formateur">
+            <option value="">Tous les coachs / formateurs</option><option value="avec">Avec coach</option><option value="sans">Sans coach</option>
+            {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.full_name || coach.email || coach.name}</option>)}
+          </select>
+        </div>
+      </section>
 
       <div className="flex items-center justify-between">
         <p className="text-sm text-slate-500">

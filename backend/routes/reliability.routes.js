@@ -31,7 +31,9 @@ router.get("/queue", async (req, res) => {
     const where =
       status === "all"
         ? ""
-        : status === "historique"
+        : status === "a_corriger"
+          ? "WHERE a.reliability_status = 'rejetee'"
+          : status === "historique"
           ? "WHERE a.reliability_status = 'validee' AND a.validation_origine = 'historique'"
           : validStatuses.includes(status)
             ? "WHERE a.reliability_status = $1"
@@ -50,6 +52,10 @@ router.get("/queue", async (req, res) => {
     if (req.query.device_id === "aucun") conditions.push("a.device_id IS NULL");
     if (req.query.coach_id === "avec") conditions.push("a.coach_id IS NOT NULL");
     if (req.query.coach_id === "sans") conditions.push("a.coach_id IS NULL");
+    if (req.query.search?.trim()) {
+      params.push(`%${req.query.search.trim()}%`);
+      conditions.push(`a.title ILIKE $${params.length}`);
+    }
     const whereFiltres = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const limite = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
     const decalage = Math.max(Number(req.query.offset) || 0, 0);
