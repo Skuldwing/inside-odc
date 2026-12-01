@@ -9,7 +9,7 @@ import { AlertTriangle, CheckCircle2, Clock, RotateCcw, XCircle } from "lucide-r
    Orange : en attente de validation — et, après une correction, on le dit. */
 const STATUTS = {
   validee: { label: "Validée par ODC", cls: "bg-emerald-50 border-emerald-200 text-emerald-700", Icone: CheckCircle2 },
-  rejetee: { label: "Rejetée par ODC", cls: "bg-red-50 border-red-200 text-red-700", Icone: XCircle },
+  rejetee: { label: "Signalée par ODC", cls: "bg-red-50 border-red-200 text-red-700", Icone: AlertTriangle },
   signalee: { label: "Signalée par ODC", cls: "bg-red-50 border-red-200 text-red-700", Icone: AlertTriangle },
   corrigee: { label: "Corrigée — en attente de validation", cls: "bg-amber-50 border-amber-200 text-amber-700", Icone: RotateCcw },
   a_verifier: { label: "En attente de validation", cls: "bg-amber-50 border-amber-200 text-amber-700", Icone: Clock },
@@ -18,7 +18,7 @@ const STATUTS = {
 /* La clé d'affichage d'une activité : le statut, précisé par la nature de la
    remarque d'ODC et par une correction en attente. */
 export function etatValidation(statut, type, corrigeeLe) {
-  if (statut === "rejetee") return type === "signalement" ? "signalee" : "rejetee";
+  if (statut === "rejetee") return "signalee";
   if (statut === "a_verifier" && corrigeeLe) return "corrigee";
   return STATUTS[statut] ? statut : "a_verifier";
 }

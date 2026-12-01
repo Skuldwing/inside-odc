@@ -169,9 +169,9 @@ async function decider(req, res, statut, type = null) {
             validation_type = $5,
             corrigee_le = NULL,
             /* Valider lève aussi le signalement : la remarque est réglée. */
-            needs_attention = CASE WHEN $1 = 'validee' THEN FALSE ELSE needs_attention END,
-            attention_comment = CASE WHEN $1 = 'validee' THEN NULL ELSE attention_comment END,
-            attention_le = CASE WHEN $1 = 'validee' THEN NULL ELSE attention_le END,
+             needs_attention = CASE WHEN $1 IN ('validee', 'rejetee') THEN FALSE ELSE needs_attention END,
+             attention_comment = CASE WHEN $1 IN ('validee', 'rejetee') THEN NULL ELSE attention_comment END,
+             attention_le = CASE WHEN $1 IN ('validee', 'rejetee') THEN NULL ELSE attention_le END,
             validation_effectif = (SELECT COUNT(*) FROM activity_participants ap
                                     WHERE ap.activity_id = a.id)
       WHERE a.id = $4

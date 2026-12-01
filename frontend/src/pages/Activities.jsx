@@ -4248,7 +4248,7 @@ function CalendarView({
                         className={`rounded px-1 py-0.5 text-xs leading-tight truncate font-medium ${
                           a.a_corriger ? "bg-red-100 text-red-800 ring-1 ring-red-300" : `${c.bg} ${c.text}`
                         }`}
-                        title={a.a_corriger ? `${a.needs_attention ? "À corriger" : "Rejetée"} : ${(a.needs_attention ? a.attention_comment : a.validation_motif) || ""}` : undefined}
+                        title={a.a_corriger ? `Signalée : ${(a.reliability_status === "rejetee" ? a.validation_motif : a.attention_comment) || a.validation_motif || ""}` : undefined}
                       >
                         {a.a_corriger ? "⚠ " : ""}
                         {a.title}
@@ -4615,8 +4615,8 @@ function ActivityGridCard({
       </div>
       {activity.a_corriger && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
-          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
-          <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
+          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />Signalée · à corriger</span>
+          <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
         </div>
       )}
 
@@ -4799,8 +4799,8 @@ function ActivityCard({
             {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
             {activity.a_corriger && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
-                <span className="badge border-red-300 bg-red-100 text-red-800" title="Signalée ou rejetée par ODC : à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.needs_attention ? "À corriger" : "Rejetée"}</span>
-                <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.needs_attention ? activity.attention_comment : activity.validation_motif) || "Commentaire manquant — ouvre le détail."}</span>
+                <span className="badge border-red-300 bg-red-100 text-red-800" title="Signalée par ODC : à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />Signalée · à corriger</span>
+                <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
               </div>
             )}
             <span

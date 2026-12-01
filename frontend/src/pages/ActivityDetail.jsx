@@ -1303,7 +1303,7 @@ export default function ActivityDetail() {
             )}
 
             {/* Rouge : signalée par ODC (repère « à corriger »). */}
-            {activity.needs_attention && (
+            {activity.needs_attention && activity.reliability_status !== "rejetee" && (
               <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 <p className="font-semibold">
                   Activité signalée par ODC : à corriger
@@ -1332,7 +1332,7 @@ export default function ActivityDetail() {
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <p className="font-semibold">
-                      {activity.validation_type === "signalement" ? "Activité signalée par ODC" : "Déclaration rejetée par ODC"}
+                      Activité signalée par ODC — à corriger
                       {(activity.validation_le || activity.commentaire_odc_le) && (
                         <span className="font-normal text-red-700/80">
                           {" "}— le {formatDate(activity.validation_le || activity.commentaire_odc_le)}
@@ -1341,7 +1341,7 @@ export default function ActivityDetail() {
                     </p>
                     {activity.validation_motif && (
                       <p className="mt-1 whitespace-pre-line rounded-lg bg-white/70 px-2.5 py-1.5 text-red-800">
-                        {activity.validation_motif}
+                        <strong>Pourquoi :</strong> {activity.validation_motif}
                       </p>
                     )}
                     {!isAdmin && !enLecture && (

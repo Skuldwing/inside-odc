@@ -161,13 +161,15 @@ function ParticipantsList({ activityId }) {
 
 /* D'où vient la décision, ou pourquoi l'activité est revenue dans la file. */
 function Origine({ a }) {
-  /* Signalée par ODC : le repère rouge et son commentaire, en premier. */
-  if (a.needs_attention) {
+  /* Le dernier commentaire de rejet doit primer sur un ancien signalement. */
+  if (a.needs_attention || a.reliability_status === "rejetee") {
+    const commentaire = a.reliability_status === "rejetee" ? a.validation_motif : a.attention_comment;
+    const dateSignalement = a.reliability_status === "rejetee" ? a.validation_le : a.attention_le;
     return (
       <p className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-800">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          <strong>Signalée{a.attention_le ? ` le ${dateFr(a.attention_le)}` : ""}</strong> — « {a.attention_comment} ».
+          <strong>Signalée{dateSignalement ? ` le ${dateFr(dateSignalement)}` : ""}</strong>{commentaire ? <> — Pourquoi : « {commentaire} ».</> : null}{" "}
           En attente d&apos;une correction du partenaire.
         </span>
       </p>
@@ -217,7 +219,7 @@ function Origine({ a }) {
   if (a.validation_origine === "historique") texte = "Validée automatiquement par l'ancien système, avant la validation par un administrateur.";
   else if (a.validation_origine === "odc") texte = "Déclarée par un administrateur ODC : validée d'office.";
   else if (a.reliability_status === "validee") texte = `Validée${qui}${quand}${a.validation_effectif != null ? `, sur ${a.validation_effectif} participant${a.validation_effectif > 1 ? "s" : ""}` : ""}.`;
-  else if (a.reliability_status === "rejetee") texte = `${a.validation_type === "signalement" ? "Signalée" : "Rejetée"}${qui}${quand}${a.validation_motif ? ` — « ${a.validation_motif} »` : ""}. En attente d'une correction du partenaire.`;
+  else if (a.reliability_status === "rejetee") texte = `Signalée${qui}${quand}${a.validation_motif ? ` — « ${a.validation_motif} »` : ""}. En attente d'une correction du partenaire.`;
   return texte ? <p className="text-xs text-slate-500">{texte}</p> : null;
 }
 
