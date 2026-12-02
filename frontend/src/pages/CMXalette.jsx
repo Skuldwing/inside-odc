@@ -490,10 +490,10 @@ export default function CMXalette() {
         <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/80 bg-gradient-to-r from-pink-200/90 via-purple-100/95 to-orange-100/90 p-6 shadow-2xl shadow-rose-300/40 sm:p-12 lg:p-16">
           <span className="absolute right-[12%] top-8 animate-bounce text-4xl">✨</span><span className="absolute right-[7%] top-24 animate-pulse text-5xl">⭐</span><span className="absolute bottom-10 right-[10%] animate-bounce text-3xl [animation-delay:300ms]">💖</span><span className="absolute bottom-12 left-[8%] animate-pulse text-3xl">🌸</span>
           <div className="relative z-10 flex flex-col items-center gap-8 text-center md:flex-row md:text-left">
-            <div className="sticker-sprite h-40 w-40 shrink-0 rounded-[2rem] border-[6px] border-white shadow-xl shadow-pink-300/40 sm:h-52 sm:w-52" style={{ backgroundPosition: "0% 0%" }} role="img" aria-label="Sticker Xalette en signe de bienvenue" />
+            <div className="sticker-sprite h-40 w-40 shrink-0 rounded-[2rem] border-[6px] border-white shadow-xl shadow-pink-300/40 sm:h-52 sm:w-52" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette souriante" />
             <div className="flex-1">
               <span className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-white/80 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-pink-700">💌 Mon studio de community management</span>
-              <h1 className="mt-5 flex flex-wrap items-center gap-3 font-serif text-5xl font-black italic tracking-tight text-pink-600 sm:text-7xl lg:text-8xl">Bienvenue Assy !<span className="sticker-sprite inline-block h-16 w-16 rounded-2xl border-4 border-white shadow-lg sm:h-20 sm:w-20" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette souriante" /></h1>
+              <h1 className="mt-5 flex flex-wrap items-center gap-3 font-serif text-5xl font-black italic tracking-tight text-pink-600 sm:text-7xl lg:text-8xl">Bienvenue Assy !</h1>
               <p className="mt-4 text-lg font-semibold text-fuchsia-950 sm:text-2xl">{format(new Date(), "EEEE d MMMM", { locale: fr }).replace(/^./, (letter) => letter.toLocaleUpperCase("fr-FR"))} · prête à briller aujourd’hui ? ✨</p>
               <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-fuchsia-900/80 md:mx-0 sm:text-base">Mes idées, mes publications, mon calendrier et ma communauté m’attendent dans mon espace à moi. Installe-toi, tu es chez moi. 🧡</p>
               <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(true); }} className="mt-8 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-pink-600 via-rose-500 to-orange-400 px-8 py-4 text-xl font-black text-white shadow-lg shadow-pink-400/40 transition hover:-translate-y-1 hover:scale-105 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-200 sm:px-10 sm:py-5 sm:text-2xl">Découvre CM Xalette Space <span className="text-2xl">💫</span></button>
@@ -512,18 +512,18 @@ export default function CMXalette() {
       <header className="relative overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-pink-200 via-purple-100 to-orange-100 p-5 shadow-lg shadow-pink-200/40 sm:p-7">
         <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-2xl">
+            <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(false); }} className="mb-3 inline-flex items-center gap-2 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-extrabold text-rose-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-rose-50 hover:shadow-md">← Précédent</button>
             <div className="flex flex-wrap items-center gap-4"><div className="sticker-sprite h-20 w-20 shrink-0 rounded-2xl border-4 border-white shadow-lg sm:h-24 sm:w-24" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui envoie un bisou"/><div><span className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-pink-700"><Sparkles className="h-3.5 w-3.5"/>Mon espace CM</span><h1 className="mt-2 text-3xl font-black tracking-tight text-fuchsia-950 sm:text-5xl">#CM_XALETTE SPACE</h1><p className="mt-1 text-sm font-semibold text-fuchsia-900 sm:text-base">Mon centre de création et de communauté ✨</p></div></div>
           </div>
-          <div className="flex items-center gap-3 self-end sm:self-center">
-            <div className="rounded-2xl border border-rose-200 bg-white/85 p-3 shadow-sm">
-              <div className="text-right"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Cette semaine ✨</p><p className="font-bold text-slate-800">{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</p></div>
-              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(false); }} className="mt-2 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50">← Précédent</button>
-            </div>
-            <div className="sticker-sprite h-[120px] w-[120px] shrink-0 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette souriante" />
-          </div>
+          <div className="pointer-events-none absolute -right-8 -top-12 h-40 w-40 rounded-full bg-white/30 blur-2xl" />
         </div>
         <div className="pointer-events-none absolute -bottom-12 right-28 h-36 w-36 rounded-full bg-pink-300/50 blur-2xl" />
       </header>
+
+      <section className="flex w-full flex-col justify-between gap-3 rounded-2xl border border-rose-200 bg-gradient-to-r from-white via-pink-50 to-rose-100 px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:px-7" aria-label="Cette semaine">
+        <div className="flex items-center gap-3"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-2xl shadow-sm">🗓️</span><div><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-rose-600">Cette semaine ✨</p><p className="text-lg font-black text-fuchsia-950 sm:text-xl">{format(weekStart, "d MMMM", { locale: fr })} – {format(weekEnd, "d MMMM yyyy", { locale: fr })}</p></div></div>
+        <p className="text-sm font-semibold text-rose-800">Mon planning, mes idées et mes publications au même endroit 💌</p>
+      </section>
 
       <div className="flex flex-wrap items-center justify-center gap-5 rounded-2xl border border-pink-200 bg-white/90 px-5 py-3 text-rose-600 shadow-sm" aria-label="Actions des réseaux sociaux"><span className="font-black">@</span><span className="font-black">#</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><Heart className="h-4 w-4"/>J’aime</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><MessageCircle className="h-4 w-4"/>Commenter</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><span className="text-lg leading-none">↻</span>Republier</span></div>
 
