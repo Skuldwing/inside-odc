@@ -501,7 +501,7 @@ export default function CMXalette() {
           </div>
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border-[36px] border-white/20" />
         </div>
-        <style>{`.xalette-welcome{animation:xaletteWelcomeIn .65s cubic-bezier(.2,.8,.2,1) both}@keyframes xaletteWelcomeIn{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:scale(1)}}@media(prefers-reduced-motion:reduce){.xalette-welcome{animation:none}}`}</style>
+        <style>{`.xalette-welcome{animation:xaletteWelcomeIn .65s cubic-bezier(.2,.8,.2,1) both}.xalette-welcome .sticker-sprite{background-image:url('/xalette/stickers-ede.jpeg');background-size:300% 200%;background-repeat:no-repeat}@keyframes xaletteWelcomeIn{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:scale(1)}}@media(prefers-reduced-motion:reduce){.xalette-welcome{animation:none}}`}</style>
       </section>
     );
   }
