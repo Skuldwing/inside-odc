@@ -484,19 +484,19 @@ export default function CMXalette() {
 
   if (!spaceEntered) {
     return (
-      <section className="xalette-welcome fixed inset-0 z-[200] flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-rose-100 via-pink-50 to-orange-100 p-5" aria-label="Bienvenue dans Xalette Space">
+      <section className="xalette-welcome fixed inset-0 z-[200] flex min-h-screen items-center justify-center overflow-x-hidden overflow-y-auto bg-gradient-to-br from-rose-100 via-pink-50 to-orange-100 p-3 sm:p-5" aria-label="Bienvenue dans Xalette Space">
         <div className="pointer-events-none absolute -left-20 top-10 h-72 w-72 rounded-full bg-pink-300/50 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 right-0 h-96 w-96 rounded-full bg-violet-200/60 blur-3xl" />
-        <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/80 bg-gradient-to-r from-pink-200/90 via-purple-100/95 to-orange-100/90 p-6 shadow-2xl shadow-rose-300/40 sm:p-12 lg:p-16">
+        <div className="relative my-auto w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/80 bg-gradient-to-r from-pink-200/90 via-purple-100/95 to-orange-100/90 p-4 shadow-2xl shadow-rose-300/40 sm:p-8 lg:p-16">
           <span className="absolute right-[12%] top-8 animate-bounce text-4xl">✨</span><span className="absolute right-[7%] top-24 animate-pulse text-5xl">⭐</span><span className="absolute bottom-10 right-[10%] animate-bounce text-3xl [animation-delay:300ms]">💖</span><span className="absolute bottom-12 left-[8%] animate-pulse text-3xl">🌸</span>
-          <div className="relative z-10 flex flex-col items-center gap-8 text-center md:flex-row md:text-left">
+          <div className="relative z-10 flex flex-col items-center gap-5 text-center md:gap-8 md:flex-row md:text-left">
             <div className="sticker-sprite h-40 w-40 shrink-0 rounded-[2rem] border-[6px] border-white shadow-xl shadow-pink-300/40 sm:h-52 sm:w-52" style={{ backgroundPosition: "0% 0%" }} role="img" aria-label="Sticker Xalette souriante avec les doigts croisés" />
             <div className="flex-1">
               <span className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-white/80 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-pink-700">💌 Mon studio de community management</span>
-              <h1 className="mt-5 flex flex-wrap items-center gap-3 font-serif text-5xl font-black italic tracking-tight text-pink-600 sm:text-7xl lg:text-8xl">Bienvenue Assy !</h1>
-              <p className="mt-4 text-lg font-semibold text-fuchsia-950 sm:text-2xl">{format(new Date(), "EEEE d MMMM", { locale: fr }).replace(/^./, (letter) => letter.toLocaleUpperCase("fr-FR"))} · prête à briller aujourd’hui ? ✨</p>
+              <h1 className="mt-4 break-words font-serif text-4xl font-black italic tracking-tight text-pink-600 sm:mt-5 sm:text-6xl lg:text-8xl">Bienvenue Assy !</h1>
+              <p className="mt-3 text-base font-semibold text-fuchsia-950 sm:mt-4 sm:text-xl lg:text-2xl">{format(new Date(), "EEEE d MMMM", { locale: fr }).replace(/^./, (letter) => letter.toLocaleUpperCase("fr-FR"))} · prête à briller aujourd’hui ? ✨</p>
               <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-fuchsia-900/80 md:mx-0 sm:text-base">Mes idées, mes publications, mon calendrier et ma communauté m’attendent dans mon espace à moi. Installe-toi, tu es chez moi. 🧡</p>
-              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(true); }} className="mt-8 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-pink-600 via-rose-500 to-orange-400 px-8 py-4 text-xl font-black text-white shadow-lg shadow-pink-400/40 transition hover:-translate-y-1 hover:scale-105 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-200 sm:px-10 sm:py-5 sm:text-2xl">Découvre CM Xalette Space <span className="text-2xl">💫</span></button>
+              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(true); }} className="mt-6 inline-flex max-w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 via-rose-500 to-orange-400 px-5 py-3 text-base font-black text-white shadow-lg shadow-pink-400/40 transition hover:-translate-y-1 hover:scale-105 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-200 sm:mt-8 sm:gap-3 sm:px-8 sm:py-4 sm:text-xl lg:px-10 lg:py-5 lg:text-2xl">Découvre CM Xalette Space <span className="text-xl sm:text-2xl">💫</span></button>
             </div>
           </div>
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border-[36px] border-white/20" />
@@ -507,20 +507,20 @@ export default function CMXalette() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-br from-pink-50 via-white to-orange-50 p-2 sm:p-4 lg:p-6">
+    <div className="min-h-screen w-full overflow-x-hidden bg-gradient-to-br from-pink-50 via-white to-orange-50 p-2 sm:p-4 lg:p-6">
       <main aria-label="XALLETTE SPACE" className="mx-auto w-full max-w-none space-y-5 pb-8">
-      <header className="relative overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-pink-200 via-purple-100 to-orange-100 p-5 shadow-lg shadow-pink-200/40 sm:p-7">
-        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+      <header className="relative overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-pink-200 via-purple-100 to-orange-100 p-4 shadow-lg shadow-pink-200/40 sm:p-6 lg:p-7">
+        <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="max-w-2xl">
             <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(false); }} className="mb-3 inline-flex items-center gap-2 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-extrabold text-rose-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-rose-50 hover:shadow-md">← Précédent</button>
-            <div className="flex flex-wrap items-center gap-4"><div className="sticker-sprite h-20 w-20 shrink-0 rounded-2xl border-4 border-white shadow-lg sm:h-24 sm:w-24" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui envoie un bisou"/><div><span className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-pink-700"><Sparkles className="h-3.5 w-3.5"/>Mon espace CM</span><h1 className="mt-2 text-3xl font-black tracking-tight text-fuchsia-950 sm:text-5xl">#CM_XALETTE SPACE</h1><p className="mt-1 text-sm font-semibold text-fuchsia-900 sm:text-base">Mon centre de création et de communauté ✨</p></div></div>
+            <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4"><div className="sticker-sprite h-16 w-16 shrink-0 rounded-2xl border-4 border-white shadow-lg sm:h-24 sm:w-24" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui envoie un bisou"/><div className="min-w-0"><span className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-pink-700"><Sparkles className="h-3.5 w-3.5"/>Mon espace CM</span><h1 className="mt-2 break-words text-2xl font-black tracking-tight text-fuchsia-950 sm:text-4xl lg:text-5xl">#CM_XALETTE SPACE</h1><p className="mt-1 text-sm font-semibold text-fuchsia-900 sm:text-base">Mon centre de création et de communauté ✨</p></div></div>
           </div>
-          <div className="relative h-32 flex-1 sm:ml-4 sm:h-36 sm:min-w-[280px]" aria-label="Icônes des réseaux sociaux">
-            <span title="Mentionner" aria-label="Mentionner" className="cm-social-float absolute left-[4%] top-[35%] flex h-16 w-16 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-pink-500 to-rose-400 text-5xl font-black text-white shadow-lg" style={{ animationDelay: "0ms", animationDuration: "2.1s" }}>@</span>
-            <span title="Hashtag" aria-label="Hashtag" className="cm-social-float absolute left-[34%] top-[4%] flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-violet-400 to-fuchsia-400 text-3xl font-black text-white shadow-lg" style={{ animationDelay: "280ms", animationDuration: "2.6s" }}>#</span>
-            <span title="J’aime" aria-label="J’aime" className="cm-social-float absolute left-[61%] top-[39%] flex h-14 w-14 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-rose-400 to-pink-500 text-white shadow-lg" style={{ animationDelay: "520ms", animationDuration: "2.3s" }}><Heart className="h-8 w-8 fill-current"/></span>
-            <span title="Commenter" aria-label="Commenter" className="cm-social-float absolute left-[81%] top-[8%] flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-fuchsia-400 to-purple-400 text-white shadow-lg" style={{ animationDelay: "160ms", animationDuration: "2.8s" }}><MessageCircle className="h-6 w-6 fill-current"/></span>
-            <span title="Republier" aria-label="Republier" className="cm-social-float absolute left-[39%] top-[58%] flex h-14 w-14 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-pink-400 to-orange-300 text-4xl font-black text-white shadow-lg" style={{ animationDelay: "760ms", animationDuration: "2.4s" }}>↻</span>
+          <div className="relative h-28 w-full flex-none sm:h-32 xl:ml-4 xl:h-36 xl:min-w-[280px] xl:flex-1" aria-label="Icônes des réseaux sociaux">
+            <span title="Mentionner" aria-label="Mentionner" className="cm-social-float absolute left-[3%] top-[35%] flex h-14 w-14 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-pink-500 to-rose-400 text-4xl font-black text-white shadow-lg sm:left-[4%] sm:h-16 sm:w-16 sm:text-5xl" style={{ animationDelay: "0ms", animationDuration: "2.1s" }}>@</span>
+            <span title="Hashtag" aria-label="Hashtag" className="cm-social-float absolute left-[29%] top-[4%] flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-violet-400 to-fuchsia-400 text-2xl font-black text-white shadow-lg sm:left-[34%] sm:h-12 sm:w-12 sm:text-3xl" style={{ animationDelay: "280ms", animationDuration: "2.6s" }}>#</span>
+            <span title="J’aime" aria-label="J’aime" className="cm-social-float absolute left-[54%] top-[39%] flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-rose-400 to-pink-500 text-white shadow-lg sm:left-[61%] sm:h-14 sm:w-14" style={{ animationDelay: "520ms", animationDuration: "2.3s" }}><Heart className="h-7 w-7 fill-current sm:h-8 sm:w-8"/></span>
+            <span title="Commenter" aria-label="Commenter" className="cm-social-float absolute left-[78%] top-[8%] flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-fuchsia-400 to-purple-400 text-white shadow-lg sm:left-[81%] sm:h-11 sm:w-11" style={{ animationDelay: "160ms", animationDuration: "2.8s" }}><MessageCircle className="h-5 w-5 fill-current sm:h-6 sm:w-6"/></span>
+            <span title="Republier" aria-label="Republier" className="cm-social-float absolute left-[30%] top-[58%] flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-pink-400 to-orange-300 text-3xl font-black text-white shadow-lg sm:left-[39%] sm:h-14 sm:w-14 sm:text-4xl" style={{ animationDelay: "760ms", animationDuration: "2.4s" }}>↻</span>
           </div>
           <div className="pointer-events-none absolute -right-8 -top-12 h-40 w-40 rounded-full bg-white/30 blur-2xl" />
         </div>
@@ -532,8 +532,8 @@ export default function CMXalette() {
         <p className="text-sm font-semibold text-rose-800">Mon planning, mes idées et mes publications au même endroit 💌</p>
       </section>
 
-      <nav className="flex gap-2 overflow-x-auto rounded-2xl border border-pink-100 bg-white/90 p-2 shadow-sm" aria-label="Navigation du centre Xalette">
-        {[{ key: "home", emoji: "🏠", title: "Accueil" }, { key: "networks", emoji: "📱", title: "Mes réseaux" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial" }, { key: "tasks", emoji: "✅", title: "Pipeline" }, { key: "ideas", emoji: "💡", title: "Idées de contenu" }, { key: "dashboard", emoji: "📊", title: "Rapports" }, { key: "archives", emoji: "🗂️", title: "Archives événements" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} className={`flex min-w-max items-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition hover:-translate-y-0.5 hover:shadow-md ${activeSection === item.key ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md" : "bg-pink-50 text-fuchsia-950 hover:bg-pink-100"}`}><span className="text-xl">{item.emoji}</span>{item.title}</button>)}
+      <nav className="grid grid-cols-2 gap-2 rounded-2xl border border-pink-100 bg-white/90 p-2 shadow-sm sm:grid-cols-3 xl:flex xl:flex-wrap" aria-label="Navigation du centre Xalette">
+        {[{ key: "home", emoji: "🏠", title: "Accueil" }, { key: "networks", emoji: "📱", title: "Mes réseaux" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial" }, { key: "tasks", emoji: "✅", title: "Pipeline" }, { key: "ideas", emoji: "💡", title: "Idées de contenu" }, { key: "dashboard", emoji: "📊", title: "Rapports" }, { key: "archives", emoji: "🗂️", title: "Archives événements" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} className={`flex min-w-0 items-center gap-1.5 rounded-xl px-2 py-3 text-left text-xs font-extrabold transition hover:-translate-y-0.5 hover:shadow-md sm:gap-2 sm:px-3 sm:text-sm xl:min-w-max xl:px-4 ${activeSection === item.key ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md" : "bg-pink-50 text-fuchsia-950 hover:bg-pink-100"}`}><span className="shrink-0 text-lg sm:text-xl">{item.emoji}</span><span className="min-w-0 break-words">{item.title}</span></button>)}
       </nav>
 
       {activeSection === "home" ? (
@@ -600,12 +600,12 @@ export default function CMXalette() {
           </div>
         </div>
 
-        <div className="relative overflow-x-auto p-3 sm:p-5">
-          <div className="print-week-grid grid min-w-[960px] grid-cols-6 gap-2.5">
+        <div className="relative p-3 sm:p-5">
+          <div className="print-week-grid grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
             {days.map((day) => {
               const dayPosts = sortedPosts.filter((post) => isSameDay(new Date(`${post.date}T12:00:00`), day));
               return (
-                <div key={dateInputValue(day)} className={`flex min-h-[310px] flex-col rounded-2xl border p-2.5 ${isToday(day) ? `${monthTheme.border} ${monthTheme.panel} ring-1 ring-white` : "border-slate-100 bg-white/90"}`}>
+                <div key={dateInputValue(day)} className={`flex min-h-[220px] min-w-0 flex-col rounded-2xl border p-2.5 sm:min-h-[260px] ${isToday(day) ? `${monthTheme.border} ${monthTheme.panel} ring-1 ring-white` : "border-slate-100 bg-white/90"}`}>
                   <div className="mb-3 flex items-start justify-between gap-1 border-b border-slate-100 pb-2">
                     <div>
                       <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">{format(day, "EEEE", { locale: fr })}</p>
@@ -836,19 +836,19 @@ export default function CMXalette() {
       )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingPostId(null); } }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="new-post-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingPostId(null); } }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="new-post-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Calendrier éditorial</p><h2 id="new-post-title" className="mt-1 text-xl font-black text-slate-900">{editingPostId ? "Modifier la publication" : "Ajouter une publication"}</h2></div>
               <button type="button" onClick={() => { setModalOpen(false); setEditingPostId(null); }} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={addPost} className="mt-5 space-y-3.5">
               <label className="block text-sm font-semibold text-slate-700">Sujet de la publication<input autoFocus required value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Ex. Retour en images de l’atelier" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" /></label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="text-sm font-semibold text-slate-700">Date<input required type="date" value={draft.date} onChange={(event) => setDraft((current) => ({ ...current, date: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
                 <label className="text-sm font-semibold text-slate-700">Heure<input required type="time" value={draft.time} onChange={(event) => setDraft((current) => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="text-sm font-semibold text-slate-700">Réseau<select value={draft.platform} onChange={(event) => setDraft((current) => ({ ...current, platform: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{["Instagram", "Facebook", "LinkedIn", "TikTok", "YouTube", "Autre"].map((platform) => <option key={platform}>{platform}</option>)}</select></label>
                 <label className="text-sm font-semibold text-slate-700">Type<select value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-orange-400">{["Image", "Vidéo", "Visuel", "Carrousel", "Story", "Autre"].map((type) => <option key={type}>{type}</option>)}</select></label>
               </div>
@@ -860,14 +860,14 @@ export default function CMXalette() {
       )}
 
       {networkModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setNetworkModalOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="network-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setNetworkModalOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="network-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Fiche réseau</p><h2 id="network-title" className="mt-1 text-xl font-black text-slate-900">{networkDraft.id ? "Modifier le réseau" : "Ajouter un réseau"}</h2></div><button type="button" onClick={() => setNetworkModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
             <form onSubmit={saveNetwork} className="mt-5 space-y-3.5">
               <label className="block text-sm font-semibold text-slate-700">Nom du réseau<input required list="xalette-network-names" value={networkDraft.name} onChange={(event) => setNetworkDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Instagram, Facebook…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /><datalist id="xalette-network-names">{DEFAULT_NETWORKS.map((name) => <option key={name} value={name} />)}</datalist></label>
               <label className="block text-sm font-semibold text-slate-700">Nom du compte<input value={networkDraft.accountName} onChange={(event) => setNetworkDraft((current) => ({ ...current, accountName: event.target.value }))} placeholder="Ex. ODC Sénégal" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
               <label className="block text-sm font-semibold text-slate-700">Lien du profil<input type="url" value={networkDraft.link} onChange={(event) => setNetworkDraft((current) => ({ ...current, link: event.target.value }))} placeholder="https://…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
-              <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold text-slate-700">Nombre d’abonnés<input type="number" min="0" value={networkDraft.followers} onChange={(event) => setNetworkDraft((current) => ({ ...current, followers: event.target.value }))} placeholder="0" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label><label className="text-sm font-semibold text-slate-700">Taux d’engagement (%)<input type="number" min="0" max="100" step="0.01" value={networkDraft.engagementRate} onChange={(event) => setNetworkDraft((current) => ({ ...current, engagementRate: event.target.value }))} placeholder="0,00" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label></div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Nombre d’abonnés<input type="number" min="0" value={networkDraft.followers} onChange={(event) => setNetworkDraft((current) => ({ ...current, followers: event.target.value }))} placeholder="0" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label><label className="text-sm font-semibold text-slate-700">Taux d’engagement (%)<input type="number" min="0" max="100" step="0.01" value={networkDraft.engagementRate} onChange={(event) => setNetworkDraft((current) => ({ ...current, engagementRate: event.target.value }))} placeholder="0,00" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label></div>
               <label className="block text-sm font-semibold text-slate-700">Engagements et notes<textarea rows="3" value={networkDraft.commitments} onChange={(event) => setNetworkDraft((current) => ({ ...current, commitments: event.target.value }))} placeholder="Ex. 3 publications par semaine, répondre aux commentaires…" className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
               <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setNetworkModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</button><button type="submit" className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">Enregistrer le réseau</button></div>
             </form>
@@ -876,8 +876,8 @@ export default function CMXalette() {
       )}
 
       {presentationModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !uploadingPresentation) setPresentationModalOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="presentation-title" className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !uploadingPresentation) setPresentationModalOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="presentation-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-600">Bibliothèque Xalette</p><h2 id="presentation-title" className="mt-1 text-xl font-black text-slate-900">Déposer un PowerPoint</h2></div><button type="button" disabled={uploadingPresentation} onClick={() => setPresentationModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" /></button></div>
             <form onSubmit={uploadPresentation} className="mt-5 space-y-4">
               <label className="block text-sm font-semibold text-slate-700">Titre de la présentation<input required maxLength={180} value={presentationTitle} onChange={(event) => setPresentationTitle(event.target.value)} placeholder="Ex. Plan de communication 2026" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-orange-400" /></label>
