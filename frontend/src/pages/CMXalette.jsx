@@ -490,13 +490,13 @@ export default function CMXalette() {
         <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/80 bg-gradient-to-r from-pink-200/90 via-purple-100/95 to-orange-100/90 p-6 shadow-2xl shadow-rose-300/40 sm:p-12 lg:p-16">
           <span className="absolute right-[12%] top-8 animate-bounce text-4xl">✨</span><span className="absolute right-[7%] top-24 animate-pulse text-5xl">⭐</span><span className="absolute bottom-10 right-[10%] animate-bounce text-3xl [animation-delay:300ms]">💖</span><span className="absolute bottom-12 left-[8%] animate-pulse text-3xl">🌸</span>
           <div className="relative z-10 flex flex-col items-center gap-8 text-center md:flex-row md:text-left">
-            <div className="sticker-sprite h-40 w-40 shrink-0 rounded-[2rem] border-[6px] border-white shadow-xl shadow-pink-300/40 sm:h-52 sm:w-52" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette pour souhaiter la bienvenue" />
+            <div className="sticker-sprite h-40 w-40 shrink-0 rounded-[2rem] border-[6px] border-white shadow-xl shadow-pink-300/40 sm:h-52 sm:w-52" style={{ backgroundPosition: "0% 0%" }} role="img" aria-label="Sticker Xalette en signe de bienvenue" />
             <div className="flex-1">
-              <span className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-white/80 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-pink-700">💌 Ton studio de community management</span>
-              <h1 className="mt-5 font-serif text-5xl font-black italic tracking-tight text-pink-600 sm:text-7xl lg:text-8xl">Bienvenue Assy !</h1>
+              <span className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-white/80 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-pink-700">💌 Mon studio de community management</span>
+              <h1 className="mt-5 flex flex-wrap items-center gap-3 font-serif text-5xl font-black italic tracking-tight text-pink-600 sm:text-7xl lg:text-8xl">Bienvenue Assy !<span className="sticker-sprite inline-block h-16 w-16 rounded-2xl border-4 border-white shadow-lg sm:h-20 sm:w-20" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette souriante" /></h1>
               <p className="mt-4 text-lg font-semibold text-fuchsia-950 sm:text-2xl">{format(new Date(), "EEEE d MMMM", { locale: fr }).replace(/^./, (letter) => letter.toLocaleUpperCase("fr-FR"))} · prête à briller aujourd’hui ? ✨</p>
-              <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-fuchsia-900/80 md:mx-0 sm:text-base">Tes idées, tes publications, ton calendrier et ta communauté t’attendent dans ton espace à toi. Installe-toi, tu es chez toi. 🧡</p>
-              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(true); }} className="mt-8 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-pink-600 via-rose-500 to-orange-400 px-8 py-4 text-base font-extrabold text-white shadow-lg shadow-pink-400/40 transition hover:-translate-y-1 hover:scale-105 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-200 sm:text-lg">Découvrir mon centre <span className="text-xl">💫</span></button>
+              <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-fuchsia-900/80 md:mx-0 sm:text-base">Mes idées, mes publications, mon calendrier et ma communauté m’attendent dans mon espace à moi. Installe-toi, tu es chez moi. 🧡</p>
+              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(true); }} className="mt-8 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-pink-600 via-rose-500 to-orange-400 px-8 py-4 text-xl font-black text-white shadow-lg shadow-pink-400/40 transition hover:-translate-y-1 hover:scale-105 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-200 sm:px-10 sm:py-5 sm:text-2xl">Découvre CM Xalette Space <span className="text-2xl">💫</span></button>
             </div>
           </div>
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border-[36px] border-white/20" />
@@ -507,38 +507,29 @@ export default function CMXalette() {
   }
 
   return (
-    <div className="min-h-[calc(100vh-6rem)] rounded-[2rem] bg-gradient-to-br from-pink-50 via-white to-orange-50 p-3 sm:p-5 lg:p-6">
-      <div className="mx-auto grid max-w-[1800px] gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="flex flex-col gap-4 rounded-[1.75rem] bg-gradient-to-b from-pink-300 via-rose-200 to-purple-200 p-4 shadow-lg shadow-pink-200/40 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)]">
-        <div className="flex items-center justify-between rounded-2xl bg-gradient-to-r from-pink-500 to-violet-400 px-4 py-3 text-white shadow"><span className="text-xs font-black uppercase tracking-[0.16em]">Inside ODC</span><span className="text-2xl font-black">@</span></div>
-        <div className="flex items-center gap-3 rounded-2xl bg-white/70 p-3"><div className="sticker-sprite h-12 w-12 shrink-0 rounded-xl border-2 border-white shadow" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette"/><div><p className="font-extrabold text-fuchsia-950">Assy 🌸</p><p className="text-xs font-semibold text-fuchsia-800">Ton espace CM</p></div></div>
-        <nav className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:flex-1 lg:flex-col" aria-label="Navigation du centre Xalette">
-          {[{ key: "home", emoji: "🏠", title: "Accueil", subtitle: "Ton tableau de bord" }, { key: "networks", emoji: "📱", title: "Mes réseaux", subtitle: "Tous les comptes ODC" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial", subtitle: "Planification des contenus" }, { key: "tasks", emoji: "✅", title: "Pipeline", subtitle: "Checklist de la semaine" }, { key: "ideas", emoji: "💡", title: "Idées de contenu", subtitle: "Idées et hashtags" }, { key: "dashboard", emoji: "📊", title: "Rapports", subtitle: "Statistiques des réseaux" }, { key: "archives", emoji: "🗂️", title: "Archives événements", subtitle: "Publications passées" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} className={`flex items-center gap-3 rounded-2xl p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md ${activeSection === item.key ? "bg-white text-fuchsia-950 shadow-md ring-2 ring-pink-400" : "bg-white/70 text-fuchsia-950 hover:bg-white"}`}><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 to-violet-100 text-2xl">{item.emoji}</span><span className="min-w-0"><span className="block text-sm font-extrabold leading-tight">{item.title}</span><span className="hidden text-[11px] font-medium text-fuchsia-800 sm:block">{item.subtitle}</span></span></button>)}
-        </nav>
-        <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(false); }} className="rounded-2xl border border-white/70 bg-white/60 px-4 py-3 text-sm font-bold text-fuchsia-900 transition hover:bg-white">💝 Quitter mon centre</button>
-      </aside>
-      <main aria-label="XALLETTE SPACE" className="min-w-0 space-y-5 pb-8">
+    <div className="min-h-screen w-full bg-gradient-to-br from-pink-50 via-white to-orange-50 p-2 sm:p-4 lg:p-6">
+      <main aria-label="XALLETTE SPACE" className="mx-auto w-full max-w-none space-y-5 pb-8">
       <header className="relative overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-pink-200 via-purple-100 to-orange-100 p-5 shadow-lg shadow-pink-200/40 sm:p-7">
         <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-pink-700">
-              <Sparkles className="h-3.5 w-3.5" /> Espace CM · Assy
-            </span>
-            <h1 className="mt-3 font-serif text-4xl font-black italic tracking-tight text-pink-600 sm:text-5xl">Bienvenue Assy !</h1>
-            <p className="mt-1 text-sm font-semibold text-fuchsia-950 sm:text-base">{format(new Date(), "EEEE d MMMM", { locale: fr }).replace(/^./, (letter) => letter.toLocaleUpperCase("fr-FR"))} · prête à briller aujourd’hui ? ✨</p>
+            <div className="flex flex-wrap items-center gap-4"><div className="sticker-sprite h-20 w-20 shrink-0 rounded-2xl border-4 border-white shadow-lg sm:h-24 sm:w-24" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui envoie un bisou"/><div><span className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-pink-700"><Sparkles className="h-3.5 w-3.5"/>Mon espace CM</span><h1 className="mt-2 text-3xl font-black tracking-tight text-fuchsia-950 sm:text-5xl">#CM_XALETTE SPACE</h1><p className="mt-1 text-sm font-semibold text-fuchsia-900 sm:text-base">Mon centre de création et de communauté ✨</p></div></div>
           </div>
           <div className="flex items-center gap-3 self-end sm:self-center">
             <div className="rounded-2xl border border-rose-200 bg-white/85 p-3 shadow-sm">
               <div className="text-right"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-600">Cette semaine ✨</p><p className="font-bold text-slate-800">{format(weekStart, "d MMM", { locale: fr })} – {format(weekEnd, "d MMM yyyy", { locale: fr })}</p></div>
-              <div className="mt-2 flex items-center justify-end gap-3 border-t border-rose-100 pt-2 text-rose-600" aria-label="Raccourcis pour la community manager">
-                <span title="Mentionner" className="text-lg font-black">@</span><span title="Hashtag" className="text-lg font-black">#</span><Heart title="J’aime" className="h-4 w-4"/><MessageCircle title="Commenter" className="h-4 w-4"/><span title="Republier" className="text-lg font-black leading-none">↻</span>
-              </div>
+              <button type="button" onClick={() => { setActiveSection("home"); setSpaceEntered(false); }} className="mt-2 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50">← Précédent</button>
             </div>
-            <div className="sticker-sprite h-[120px] w-[120px] shrink-0 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "50% 0%" }} role="img" aria-label="Sticker Xalette qui fait un clin d’œil" />
+            <div className="sticker-sprite h-[120px] w-[120px] shrink-0 rounded-2xl border-4 border-white shadow-md" style={{ backgroundPosition: "100% 0%" }} role="img" aria-label="Sticker Xalette souriante" />
           </div>
         </div>
         <div className="pointer-events-none absolute -bottom-12 right-28 h-36 w-36 rounded-full bg-pink-300/50 blur-2xl" />
       </header>
+
+      <div className="flex flex-wrap items-center justify-center gap-5 rounded-2xl border border-pink-200 bg-white/90 px-5 py-3 text-rose-600 shadow-sm" aria-label="Actions des réseaux sociaux"><span className="font-black">@</span><span className="font-black">#</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><Heart className="h-4 w-4"/>J’aime</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><MessageCircle className="h-4 w-4"/>Commenter</span><span className="inline-flex items-center gap-1.5 text-xs font-bold"><span className="text-lg leading-none">↻</span>Republier</span></div>
+
+      <nav className="flex gap-2 overflow-x-auto rounded-2xl border border-pink-100 bg-white/90 p-2 shadow-sm" aria-label="Navigation du centre Xalette">
+        {[{ key: "home", emoji: "🏠", title: "Accueil" }, { key: "networks", emoji: "📱", title: "Mes réseaux" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial" }, { key: "tasks", emoji: "✅", title: "Pipeline" }, { key: "ideas", emoji: "💡", title: "Idées de contenu" }, { key: "dashboard", emoji: "📊", title: "Rapports" }, { key: "archives", emoji: "🗂️", title: "Archives événements" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} className={`flex min-w-max items-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition hover:-translate-y-0.5 hover:shadow-md ${activeSection === item.key ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md" : "bg-pink-50 text-fuchsia-950 hover:bg-pink-100"}`}><span className="text-xl">{item.emoji}</span>{item.title}</button>)}
+      </nav>
 
       {activeSection === "home" ? (
         <section className="space-y-5" aria-label="Tableau de bord de la community manager">
@@ -900,7 +891,6 @@ export default function CMXalette() {
 
       <style>{`.sticker-sprite{background-image:url('/xalette/stickers-ede.jpeg');background-size:300% 200%;background-repeat:no-repeat;}.cm-motivation{animation:cmGlow 2.8s ease-in-out infinite;}@keyframes cmGlow{0%,100%{transform:translateY(0);box-shadow:0 2px 8px rgba(225,29,72,.08)}50%{transform:translateY(-3px);box-shadow:0 8px 20px rgba(225,29,72,.2)}}@media (prefers-reduced-motion:reduce){.cm-motivation{animation:none!important}}@media print{@page{size:landscape;margin:10mm}body *{visibility:hidden!important}#xalette-week-planner,#xalette-week-planner *{visibility:visible!important}#xalette-week-planner{position:absolute!important;inset:0!important;width:100%!important;max-width:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}#xalette-week-planner .overflow-x-auto{overflow:visible!important;padding:0!important}#xalette-week-planner .print-week-grid{min-width:0!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:6px!important}.no-print{display:none!important}}`}</style>
       </main>
-      </div>
     </div>
   );
 }
