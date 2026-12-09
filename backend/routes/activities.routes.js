@@ -26,6 +26,7 @@ const { feuillesPretes } = require("../migrations/feuillesPresence");
 const { reunir } = require("../services/identite");
 const { analyserDoublons } = require("../services/doublonsListe");
 const { cacheeAuPartenaire, sansActivitesDeCoach } = require("../services/activitesDeCoach");
+const { cloisonner } = require("../services/cloisonnementCoachs");
 const { generateActivityReport, REPORT_TYPES } = require("../services/activityReport");
 
 const router = express.Router();
@@ -344,7 +345,9 @@ router.get("/", authMiddleware, async (req, res) => {
     }
     const pourRole = { user: { role: accessRole } };
     res.json(result.rows.map((row) => {
-      const ligne = masquerControles(row, pourRole);
+      /* Le coach ne lit pas de nom de partenaire, le partenaire pas de nom de
+         coach (services/cloisonnementCoachs.js). */
+      const ligne = cloisonner(accessRole, masquerControles(row, pourRole));
       /* Pour un partenaire : une activité de l'un de ses coachs se lit, ne se
          modifie pas. L'écran s'en sert pour la ranger à part. */
       if (partnerScoped) {
@@ -922,7 +925,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
     });
 
     res.json({
-      activity: masquerControles(activity, req),
+      activity: cloisonner(req.user.role, masquerControles(activity, req)),
       participants,
       form: {
         is_open,

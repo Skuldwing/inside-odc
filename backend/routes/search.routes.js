@@ -3,6 +3,7 @@ const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
 const { conditionsDeRecherche } = require("../services/rechercheTexte");
 const { sansActivitesDeCoach } = require("../services/activitesDeCoach");
+const { pourCoach } = require("../services/cloisonnementCoachs");
 
 const router = express.Router();
 
@@ -86,7 +87,9 @@ router.get("/", authMiddleware, async (req, res) => {
         map: (r) => ({
           id: r.id,
           title: r.title,
-          subtitle: [r.partner_name, r.device_name].filter(Boolean).join(" · ") || null,
+          /* Le coach ne lit pas de nom de partenaire
+             (services/cloisonnementCoachs.js). */
+          subtitle: [pourCoach(user.role) ? null : r.partner_name, r.device_name].filter(Boolean).join(" · ") || null,
           meta: r.activity_date || null,
           url: "/activities",
         }),

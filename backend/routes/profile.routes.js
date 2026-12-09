@@ -2,6 +2,7 @@ const express = require("express");
 const multer = require("multer");
 const bcrypt = require("bcrypt");
 const pool = require("../db");
+const { pourCoach } = require("../services/cloisonnementCoachs");
 const authMiddleware = require("../middleware/auth.middleware");
 const { logAudit } = require("../services/audit");
 const { ensureProfileSchema, estSchemaManquant } = require("../migrations/profileSchema");
@@ -56,7 +57,14 @@ async function readProfile(userId) {
      WHERE u.id = $1`,
     [userId]
   );
-  return res.rows[0] || null;
+  const profil = res.rows[0] || null;
+  /* Pour le moment, un coach ne voit pas à quel partenaire il est rattaché
+     (services/cloisonnementCoachs.js). */
+  if (profil && pourCoach(profil.role)) {
+    profil.partner_name = null;
+    profil.partner_id = null;
+  }
+  return profil;
 }
 
 /* ===== MON PROFIL ===== */

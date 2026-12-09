@@ -126,7 +126,9 @@ export default function Dashboard() {
     if (filters.device_id) params.device_id = filters.device_id;
     if (filters.gender) params.gender = filters.gender;
 
-    if (role === "partner" || role === "coach") {
+    /* Pour le moment, le partenaire ne voit pas ses coachs : la carte de
+       leurs réalisations n'est plus que l'objectif du coach lui-même. */
+    if (role === "coach") {
       api.get("/dashboard/coachs", { params })
         .then((res) => setCoachs(res.data))
         .catch(() => setCoachs(null));
@@ -682,7 +684,7 @@ export default function Dashboard() {
         />
       </section>
 
-      {(isPartner || isCoach) && <RealisationsCoachsCard data={coachs} pourLeCoach={isCoach} />}
+      {isCoach && <RealisationsCoachsCard data={coachs} pourLeCoach />}
 
       <section className={`grid grid-cols-1 gap-6 ${!isCoach ? "xl:grid-cols-3" : ""}`}>
         {!isCoach && (

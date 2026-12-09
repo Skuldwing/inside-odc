@@ -1980,7 +1980,7 @@ function ReserveMasquee({ nombre, rejetees = 0, mode, onChange }) {
 
 export default function Participants() {
   const { isCompact } = useDensity();
-  const { isViewer, isAdmin } = useAuth();
+  const { isViewer, isAdmin, isCoach } = useAuth();
   /* Monte de un à chaque correction de noms, pour faire relire la base au
      panneau des genres. */
   const [versionQualite, setVersionQualite] = useState(0);
@@ -2666,15 +2666,18 @@ export default function Participants() {
             ))}
           </select>
 
-          <select
-            className="select" value={filtres.partenaire} aria-label="Partenaire"
-            onChange={(e) => changerFiltre("partenaire", e.target.value)}
-          >
-            <option value="">Tous les partenaires</option>
-            {choix.partenaires.map((p) => (
-              <option key={p.id} value={p.id}>{p.nom}</option>
-            ))}
-          </select>
+          {/* Pour le moment, un coach ne voit pas de partenaire. */}
+          {!isCoach && (
+            <select
+              className="select" value={filtres.partenaire} aria-label="Partenaire"
+              onChange={(e) => changerFiltre("partenaire", e.target.value)}
+            >
+              <option value="">Tous les partenaires</option>
+              {choix.partenaires.map((p) => (
+                <option key={p.id} value={p.id}>{p.nom}</option>
+              ))}
+            </select>
+          )}
 
           <select
             className="select" value={filtres.statut} aria-label="Statut"
@@ -2756,7 +2759,7 @@ export default function Participants() {
               <th className="p-3">Statut</th>
               <th className="p-3">Activité</th>
               <th className="p-3">Date</th>
-              <th className="p-3">Partenaire</th>
+              {!isCoach && <th className="p-3">Partenaire</th>}
               <th className="p-3">Dispositif</th>
             </tr>
           </thead>
@@ -2827,7 +2830,7 @@ export default function Participants() {
                     )}
                   </td>
                   <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>{formatDate(p.date_activite)}</td>
-                  <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>{p.partenaire || "-"}</td>
+                  {!isCoach && <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>{p.partenaire || "-"}</td>}
                   <td className={`${isCompact ? "px-3 py-1.5" : "p-3"}`}>{p.dispositif || "-"}</td>
                 </tr>
               ))
