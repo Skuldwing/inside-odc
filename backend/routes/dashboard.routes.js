@@ -7,6 +7,7 @@ const { RETENU_PAR_ACTIVITE } = require("../services/retenuCoach");
 const { CAS_ZONE } = require("../services/budget");
 const { comptee, rejeteeEnAttente } = require("../services/activitesRejetees");
 const { journalPret } = require("../migrations/journalActivite");
+const { pourCoach, pourPartenaire, LIBELLE_COACHS } = require("../services/cloisonnementCoachs");
 const router = express.Router();
 
 /* Les chiffres écartent les activités rejetées tant qu'elles ne sont pas
@@ -128,7 +129,12 @@ router.get("/summary", authMiddleware, async (req, res) => {
                a.location,
                COALESCE(a.mode, 'presentiel') AS mode,
                a.device_id,
-               COALESCE(d.name, uc.full_name, 'Non renseigne') AS device_name,
+               /* Le coach tient lieu de dispositif. Le partenaire ne lit pas
+                  le nom de ses coachs (services/cloisonnementCoachs.js) : il
+                  lit « Coachs / formateurs ». */
+               ${pourPartenaire(req.user.role)
+                 ? `COALESCE(d.name, CASE WHEN uc.id IS NOT NULL THEN '${LIBELLE_COACHS}' END, 'Non renseigne')`
+                 : "COALESCE(d.name, uc.full_name, 'Non renseigne')"} AS device_name,
                COALESCE(d.color, '#FF7900') AS device_color,
                COALESCE(a.partner_id, uc.partner_id) AS partner_id,
                COALESCE(p.name, pa.name, 'Non renseigne') AS partner_name,
@@ -535,7 +541,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
         value: r.value,
         /* La part réalisée par les coachs rattachés au partenaire, comprise
            dans « value » et affichée à part. */
-        value_coachs: r.value_coachs || 0,
+        value_coachs: pourPartenaire(req.user.role) ? 0 : r.value_coachs || 0,
         objective: r.objective_beneficiaries || 0,
         reserve: calcul,
       };
@@ -690,15 +696,19 @@ router.get("/summary", authMiddleware, async (req, res) => {
       gender,
       beneficiariesByDevice: byDeviceRes.rows,
       beneficiariesByMode: byModeRes.rows,
-      beneficiariesByPartner,
-      recentActivities: recentRes.rows,
+      /* Le coach ne lit aucun nom de partenaire : ni le sien, ni les autres
+         (services/cloisonnementCoachs.js). */
+      beneficiariesByPartner: pourCoach(req.user.role) ? [] : beneficiariesByPartner,
+      recentActivities: pourCoach(req.user.role)
+        ? recentRes.rows.map((r) => ({ ...r, partner_name: null }))
+        : recentRes.rows,
       trends: trendsRes.rows,
       top: {
         devices: topDevicesRes.rows,
-        partners: topPartnersRes.rows,
+        partners: pourCoach(req.user.role) ? [] : topPartnersRes.rows,
       },
       alerts: {
-        partners: alertsPartners,
+        partners: pourCoach(req.user.role) ? [] : alertsPartners,
         devices: alertsDevices,
       },
       dataQuality,
@@ -731,7 +741,10 @@ router.get("/coachs", authMiddleware, async (req, res) => {
     let filtre;
     let cle;
     if (role === "partner") {
-      if (!req.user.partner_id) return res.json({ coachs: [], reserve_visible: false });
+      /* Pour le moment, le partenaire ne voit pas ses coachs : leur travail
+         compte dans ses chiffres, sans être montré à part
+         (services/cloisonnementCoachs.js). */
+      if (pourPartenaire(role) || !req.user.partner_id) return res.json({ coachs: [], reserve_visible: false });
       filtre = "u.partner_id = $3";
       cle = req.user.partner_id;
     } else if (role === "coach") {
@@ -798,6 +811,10 @@ router.get("/coachs", authMiddleware, async (req, res) => {
 
 router.get("/export", authMiddleware, async (req, res) => {
   try {
+    /* L'export des objectifs liste tous les partenaires, leurs objectifs et la
+       part de leurs coachs : l'écran ne l'offre qu'aux administrateurs, l'API
+       non plus ne le donne qu'à eux. */
+    if (req.user.role !== "admin") return res.status(403).json({ error: "Accès refusé" });
     const { where, params, year } = buildFilters(req);
 
     const [pmColCheck, reservePresente] = await Promise.all([

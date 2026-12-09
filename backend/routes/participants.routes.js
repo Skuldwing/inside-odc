@@ -16,6 +16,7 @@ const { reunir, defaire } = require("../services/identite");
 const { contactsCollectifs } = require("../services/contactsCollectifs");
 const requireAdmin = require("../middleware/role.middleware");
 const { reservePourLaPage } = require("../services/lignesEnReserve");
+const { pourCoach, cloisonner } = require("../services/cloisonnementCoachs");
 const { apresModification } = require("../services/journalActivite");
 const { genreSourcePret } = require("../migrations/genreSource");
 const { proposer, normaliserPrenom, MIN_PERSONNES, ACCORD_MIN } = require("../services/genreParPrenom");
@@ -173,7 +174,8 @@ router.get("/filtres", authMiddleware, async (req, res) => {
     const parNom = (a, b) => String(a.nom || "").localeCompare(String(b.nom || ""), "fr");
     res.json({
       dispositifs: (l.dispositifs || []).sort(parNom),
-      partenaires: (l.partenaires || []).sort(parNom),
+      /* Pas de liste de partenaires pour le coach. */
+      partenaires: pourCoach(req.user.role) ? [] : (l.partenaires || []).sort(parNom),
       statuts: (l.statuts || []).sort((a, b) => String(a).localeCompare(String(b), "fr")),
       ages: (l.ages || []).sort((a, b) => String(a).localeCompare(String(b), "fr", { numeric: true })),
       premiere: l.premiere || null,
@@ -233,7 +235,8 @@ router.get("/", authMiddleware, async (req, res) => {
 
     const { total, male, female } = statsRes.rows[0];
     res.json({
-      rows:  dataRes.rows,
+      /* Le coach ne lit pas de nom de partenaire (services/cloisonnementCoachs.js). */
+      rows:  dataRes.rows.map((r) => cloisonner(req.user.role, r)),
       total,
       male,
       female,
@@ -315,7 +318,7 @@ router.get("/export.csv", authMiddleware, async (req, res) => {
           csvLine([
             r.nom, r.prenom, r.structure, r.genre, r.age_range,
             r.email, r.telephone, r.statut, r.activite, r.date_activite,
-            r.partenaire, r.dispositif,
+            pourCoach(req.user.role) ? "" : r.partenaire, r.dispositif,
           ]) + "\r\n"
         );
       }
@@ -2914,7 +2917,9 @@ router.get("/:id", authMiddleware, async (req, res) => {
     );
 
     // Analyse d'engagement & éligibilité stage
-    const activities = actRes.rows;
+    /* Le coach ne lit pas de nom de partenaire, le partenaire pas de nom de
+       coach (services/cloisonnementCoachs.js). */
+    const activities = actRes.rows.map((a) => cloisonner(req.user.role, a));
     const totalActivities = activities.length;
     const totalHours = activities.reduce((sum, a) => sum + (Number(a.duration_hours) || 0), 0);
     const devices = Array.from(new Set(activities.map((a) => a.device_name).filter(Boolean)));

@@ -2583,10 +2583,13 @@ export default function ActivityDetail() {
                 <dt className="text-slate-500 font-medium">Dispositif ODC</dt>
                 <dd className="text-slate-800">{activity.device_name || "—"}</dd>
               </div>
-              <div className="py-2.5 flex justify-between">
-                <dt className="text-slate-500 font-medium">Partenaire conventionné</dt>
-                <dd className="text-slate-800">{activity.partner_name || "—"}</dd>
-              </div>
+              {/* Pour le moment, un coach ne voit pas de partenaire. */}
+              {role !== "coach" && (
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-500 font-medium">Partenaire conventionné</dt>
+                  <dd className="text-slate-800">{activity.partner_name || "—"}</dd>
+                </div>
+              )}
               <div className="py-2.5 flex justify-between">
                 <dt className="text-slate-500 font-medium">Coach / Responsable</dt>
                 <dd className="text-slate-800">{activity.coach_name || "Équipe ODC"}</dd>
