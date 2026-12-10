@@ -496,6 +496,8 @@ export default function Activities({
       if (attentionFilter === "signalees" && (!a.needs_attention || a.reliability_status === "rejetee")) return false;
       if (attentionFilter === "rejetees" && a.reliability_status !== "rejetee") return false;
       if (attentionFilter === "corrigees" && !(a.corrigee_le && a.reliability_status === "a_verifier")) return false;
+      if (attentionFilter === "verifiees" && a.reliability_status !== "validee") return false;
+      if (attentionFilter === "non_verifiees" && !(a.reliability_status === "a_verifier" && !a.corrigee_le)) return false;
       if (attentionFilter === "nouvelles" && !a.nouvelle) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
@@ -1348,7 +1350,7 @@ export default function Activities({
     activeFilterChips.push({
       key: "attention",
       label: "Repérage",
-      value: ({ flagged: "À corriger", normal: "Normales", signalees: "Signalées", rejetees: "Rejetées", corrigees: "Corrigées — à revalider", nouvelles: "Nouvelles" })[attentionFilter] || "À corriger",
+      value: ({ flagged: "À corriger", normal: "Normales", signalees: "Signalées", rejetees: "Rejetées", corrigees: "Corrigées — à revalider", verifiees: "Vérifiées", non_verifiees: "Non vérifiées", nouvelles: "Nouvelles" })[attentionFilter] || "À corriger",
       clear: () => setAttentionFilter("all"),
     });
   }
@@ -1589,6 +1591,8 @@ export default function Activities({
             {isAdmin && <option value="signalees">Signalées par ODC</option>}
             {isAdmin && <option value="rejetees">Rejetées</option>}
             {isAdmin && <option value="corrigees">Corrigées — à revalider</option>}
+            {isAdmin && <option value="verifiees">Vérifiées (validées par ODC)</option>}
+            {isAdmin && <option value="non_verifiees">Non vérifiées (à valider)</option>}
             {isAdmin && <option value="nouvelles">Nouvelles (7 derniers jours)</option>}
           </select>
         </div>
