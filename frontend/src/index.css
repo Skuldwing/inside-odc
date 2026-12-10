@@ -224,6 +224,14 @@ body {
     @apply w-1.5 from-red-500 to-red-700;
   }
 
+  .activity-card--corrected {
+    @apply border-orange-200 bg-orange-50/80 shadow-orange-100/70 hover:border-orange-300 hover:shadow-orange-100;
+  }
+
+  .activity-card--corrected .activity-card-accent {
+    @apply w-1.5 from-amber-300 to-orange-400;
+  }
+
   /* En-tête sticky : une ligne orange en bas rappelle l'identité Sonatel. */
   .header-accent {
     @apply border-b-2 border-orange-500;

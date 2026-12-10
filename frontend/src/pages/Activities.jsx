@@ -496,6 +496,9 @@ export default function Activities({
       if (attentionFilter === "normal" && a.a_corriger) return false;
       if (attentionFilter === "signalees" && (!a.needs_attention || a.reliability_status === "rejetee")) return false;
       if (attentionFilter === "rejetees" && a.reliability_status !== "rejetee") return false;
+      if (attentionFilter === "corrigees" && !(a.corrigee_le && a.reliability_status === "a_verifier")) return false;
+      if (attentionFilter === "verifiees" && a.reliability_status !== "validee") return false;
+      if (attentionFilter === "non_verifiees" && !(a.reliability_status === "a_verifier" && !a.corrigee_le)) return false;
       if (attentionFilter === "nouvelles" && !a.nouvelle) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
@@ -1348,7 +1351,7 @@ export default function Activities({
     activeFilterChips.push({
       key: "attention",
       label: "Repérage",
-      value: ({ flagged: "À corriger", normal: "Normales", signalees: "Signalées", rejetees: "Rejetées", nouvelles: "Nouvelles" })[attentionFilter] || "À corriger",
+      value: ({ flagged: "À corriger", normal: "Normales", signalees: "Signalées", rejetees: "Rejetées", corrigees: "Corrigées — à revalider", verifiees: "Vérifiées", non_verifiees: "Non vérifiées", nouvelles: "Nouvelles" })[attentionFilter] || "À corriger",
       clear: () => setAttentionFilter("all"),
     });
   }
@@ -1564,6 +1567,9 @@ export default function Activities({
             <option value="normal">Normales (blanc)</option>
             {isAdmin && <option value="signalees">Signalées par ODC</option>}
             {isAdmin && <option value="rejetees">Rejetées</option>}
+            {isAdmin && <option value="corrigees">Corrigées — à revalider</option>}
+            {isAdmin && <option value="verifiees">Vérifiées (validées par ODC)</option>}
+            {isAdmin && <option value="non_verifiees">Non vérifiées (à valider)</option>}
             {isAdmin && <option value="nouvelles">Nouvelles (7 derniers jours)</option>}
           </select>
         </div>
@@ -4587,7 +4593,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : activity.corrigee_le && activity.reliability_status === "a_verifier" ? "activity-card--corrected" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4719,7 +4725,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : activity.corrigee_le && activity.reliability_status === "a_verifier" ? "activity-card--corrected" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
