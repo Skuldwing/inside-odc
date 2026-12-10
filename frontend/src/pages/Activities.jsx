@@ -35,7 +35,7 @@ import {
   RefreshCw,
   Paperclip,
 } from "lucide-react";
-import QRCode from "qrcode";
+import PartageEmargement from "../components/PartageEmargement";
 import {
   format,
   startOfMonth,
@@ -1630,7 +1630,7 @@ export default function Activities({
           onExport={handleExportActivity}
           onDownloadReport={handlePreviewReport}
           onOpenGallery={handleOpenGallery}
-          showQrCode={role !== "partner" && role !== "coach"}
+          showQrCode={!isViewer}
         />
       ) : viewMode === "sections" ? (
         <div className="space-y-6">
@@ -1684,6 +1684,7 @@ export default function Activities({
                   onReject={isAdmin && activity.needs_attention && activity.reliability_status !== "rejetee" ? () => handleRejectSignaled(activity) : null}
                   onEdit={() => openEdit(activity)}
                   onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
+                  onQrCode={!isViewer ? () => setQrActivity(activity) : null}
                 />
               ))}
             </div>
@@ -1758,7 +1759,7 @@ export default function Activities({
                   onExport={() => handleExportActivity(activity)}
                   onDownloadReport={() => handlePreviewReport(activity.id)}
                   onOpenGallery={() => handleOpenGallery(activity)}
-                  showQrCode={role !== "partner" && role !== "coach"}
+                  showQrCode={!isViewer}
                 />
               ))}
               {totalPages > 1 && (
@@ -2717,9 +2718,13 @@ function ImportResultSummary({ result }) {
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
           Activité créée avec succès.
         </div>
+        {/* La liste de présence par QR code et lien, tout de suite : c'est
+            celle d'une formation en ligne. */}
+        <PartageEmargement activity={result.activity} />
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-700 text-sm">
-          Aucune liste de présences importée. Vous pourrez l&apos;ajouter
-          ultérieurement via le bouton &laquo;&nbsp;Modifier&nbsp;&raquo;.
+          Aucune liste de présences importée. Les participants peuvent
+          s&apos;inscrire avec le QR code ou le lien ci-dessus, ou vous pourrez
+          importer la liste plus tard via le bouton &laquo;&nbsp;Modifier&nbsp;&raquo;.
         </div>
       </div>
     );
@@ -2730,6 +2735,7 @@ function ImportResultSummary({ result }) {
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
         Activité créée et liste importée avec succès.
       </div>
+      <PartageEmargement activity={result.activity} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <SummaryCard label="Lignes Excel" value={total} />
         <SummaryCard label="Importées" value={imported} />
@@ -4401,134 +4407,28 @@ function ActivityModal({
   );
 }
 
+/* La fenêtre du QR code, depuis une carte : le même bloc que l'écran de
+   création (QR code, lien à copier, affiche à télécharger). */
 function QrModal({ activity, onClose }) {
-  const [dataUrl, setDataUrl] = useState("");
-  const checkinUrl = `${window.location.origin}/checkin/${activity.id}`;
-
-  useEffect(() => {
-    QRCode.toDataURL(checkinUrl, {
-      width: 400,
-      margin: 2,
-      color: { dark: "#1e293b", light: "#ffffff" },
-    })
-      .then(setDataUrl)
-      .catch(() => setDataUrl(""));
-  }, [checkinUrl]);
-
-  const handleDownload = () => {
-    const qrSize = 400;
-    const padding = 24;
-    const textAreaHeight = 72;
-    const canvas = document.createElement("canvas");
-    canvas.width = qrSize + padding * 2;
-    canvas.height = qrSize + padding * 2 + textAreaHeight;
-    const ctx = canvas.getContext("2d");
-
-    // Fond blanc
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // QR code
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, padding, padding, qrSize, qrSize);
-
-      // Titre
-      ctx.fillStyle = "#1e293b";
-      ctx.font = "bold 20px sans-serif";
-      ctx.textAlign = "center";
-      const maxWidth = canvas.width - padding * 2;
-      ctx.fillText(
-        activity.title,
-        canvas.width / 2,
-        qrSize + padding + 32,
-        maxWidth,
-      );
-
-      // Date
-      if (activity.date) {
-        ctx.fillStyle = "#64748b";
-        ctx.font = "16px sans-serif";
-        ctx.fillText(
-          activity.date,
-          canvas.width / 2,
-          qrSize + padding + 58,
-          maxWidth,
-        );
-      }
-
-      const a = document.createElement("a");
-      a.href = canvas.toDataURL("image/png");
-      a.download = `checkin-qr-${activity.id}.png`;
-      a.click();
-    };
-    img.src = dataUrl;
-  };
-
   return createPortal(
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
-      <div className="card-solid w-full max-w-sm p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-orange-500 font-semibold">
-              QR Code d'émargement
-            </p>
-            <h3 className="font-semibold text-slate-900 mt-0.5 leading-tight">
-              {activity.title}
-            </h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`QR code et lien de la liste de présence — ${activity.title}`}
+        className="card-solid w-full max-w-2xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-600">Liste de présence</p>
+            <h3 className="mt-0.5 font-bold leading-tight text-slate-900">{activity.title}</h3>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50"
-          >
-            <X className="w-4 h-4 text-slate-500" />
+          <button type="button" onClick={onClose} className="icon-btn" aria-label="Fermer">
+            <X className="h-4 w-4" />
           </button>
         </div>
-
-        <div className="flex flex-col items-center mb-4">
-          {dataUrl ? (
-            <img
-              src={dataUrl}
-              alt="QR Code"
-              className="rounded-xl border border-slate-200 shadow-sm"
-              style={{ width: 220, height: 220 }}
-            />
-          ) : (
-            <div className="w-[220px] h-[220px] rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center">
-              <QrCode className="w-12 h-12 text-slate-300" />
-            </div>
-          )}
-          <p className="mt-3 text-sm font-semibold text-slate-800 text-center leading-tight">
-            {activity.title}
-          </p>
-          {activity.date && (
-            <p className="mt-0.5 text-xs text-slate-500 text-center">
-              {activity.date}
-            </p>
-          )}
-        </div>
-
-        <p className="text-center text-xs text-slate-500 break-all mb-4">
-          {checkinUrl}
-        </p>
-
-        <div className="flex gap-2">
-          <button
-            onClick={handleDownload}
-            disabled={!dataUrl}
-            className="flex-1 btn-primary text-sm disabled:opacity-50"
-          >
-            <Download className="w-4 h-4" />
-            Telecharger
-          </button>
-          <button onClick={onClose} className="flex-1 btn-ghost border text-sm">
-            Fermer
-          </button>
-        </div>
-
-        <p className="mt-3 text-center text-xs text-slate-500">
-          Les participants scannent ce QR code pour s&apos;inscrire directement.
-        </p>
+        <PartageEmargement activity={activity} />
       </div>
     </div>,
     document.body,
@@ -4569,6 +4469,17 @@ function ActivityPager({ currentPage, totalPages, totalActivities, onPageChange 
   );
 }
 
+/* Le formulaire d'émargement accepte-t-il encore des inscriptions ? Ouvert
+   tant qu'ODC n'a pas fermé l'émargement par lien pour le partenaire, et
+   jusqu'à la fin du jour de l'activité (comme le serveur, checkin.routes.js).
+   Un QR code au-delà ne mènerait qu'à un formulaire clos. */
+function emargementPossible(activity) {
+  if (activity.emargement_actif === false) return false;
+  const fin = activity.date_fin || activity.date;
+  if (!fin) return true;
+  return String(fin).slice(0, 10) >= new Date().toISOString().slice(0, 10);
+}
+
 function ActivityGridCard({
   activity,
   canEdit,
@@ -4576,6 +4487,7 @@ function ActivityGridCard({
   onReject,
   onEdit,
   onDelete,
+  onQrCode,
 }) {
   /* Palette d'identité ODC : l'orange porte l'accent (activité en cours),
      le slate pour ce qui est planifié (neutre), l'emerald discret pour ce
@@ -4666,6 +4578,18 @@ function ActivityGridCard({
               Voir plus
             </button>
           )}
+          {/* Le QR code et le lien de la liste de présence, d'un clic —
+              pour le partenaire et le coach aussi. */}
+          {onQrCode && emargementPossible(activity) && (
+            <button
+              className="icon-btn"
+              onClick={onQrCode}
+              title="QR code et lien de la liste de présence"
+              aria-label={`QR code et lien de la liste de présence — ${activity.title}`}
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+          )}
           {canEdit && (
             <>
               <button
@@ -4714,7 +4638,7 @@ function ActivityCard({
      refuse d'ouvrir. Une activité sans partenaire n'est soumise à aucune
      convention, d'où le « différent de false » plutôt qu'un test de vérité —
      une ancienne réponse d'API ne porte pas encore le champ. */
-  const emargementOuvert = activity.emargement_actif !== false;
+  const emargementOuvert = emargementPossible(activity);
   /* Palette d'identité ODC : l'orange porte l'accent (activité en cours),
      le slate pour ce qui est planifié (neutre), l'emerald discret pour ce
      qui est terminé. */
