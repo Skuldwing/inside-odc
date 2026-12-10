@@ -1099,6 +1099,20 @@ export default function Activities({
     }
   };
 
+  const handleRejectSignaled = async (activity) => {
+    const motif = activity.attention_comment?.trim();
+    if (!isAdmin || !motif) return;
+    const confirmer = window.confirm(`Rejeter « ${activity.title} » avec le motif déjà signalé ?\n\n${motif}`);
+    if (!confirmer) return;
+    setDeleteError("");
+    try {
+      await api.patch(`/reliability/${activity.id}/reject`, { motif });
+      await fetchActivities();
+    } catch (err) {
+      setDeleteError(err?.response?.data?.error || "Le rejet de l’activité a échoué.");
+    }
+  };
+
   const handleExportActivity = async (activity) => {
     try {
       const res = await api.get(
@@ -1684,6 +1698,7 @@ export default function Activities({
                   activity={activity}
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
+                  onReject={isAdmin && activity.needs_attention && activity.reliability_status !== "rejetee" ? () => handleRejectSignaled(activity) : null}
                   onEdit={() => openEdit(activity)}
                   onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                 />
@@ -1753,6 +1768,7 @@ export default function Activities({
                   activity={activity}
                   canEdit={!isViewer && !activity.lecture_seule}
                   onOpenDetail={() => ouvrirFiche(activity)}
+                  onReject={isAdmin && activity.needs_attention && activity.reliability_status !== "rejetee" ? () => handleRejectSignaled(activity) : null}
                   onEdit={() => openEdit(activity)}
                   onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
                   onQrCode={() => setQrActivity(activity)}
@@ -4577,6 +4593,7 @@ function ActivityGridCard({
   activity,
   canEdit,
   onOpenDetail,
+  onReject,
   onEdit,
   onDelete,
 }) {
@@ -4626,6 +4643,7 @@ function ActivityGridCard({
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
           <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.reliability_status === "rejetee" ? "Rejetée · à corriger" : "Signalée · à corriger"}</span>
           <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
+          {onReject && <button type="button" onClick={onReject} className="rounded-lg border border-red-300 bg-white px-2.5 py-1.5 text-xs font-bold text-red-800 hover:bg-red-100">Rejeter avec ce motif</button>}
         </div>
       )}
 
@@ -4698,6 +4716,7 @@ function ActivityCard({
   activity,
   canEdit,
   onOpenDetail,
+  onReject,
   onEdit,
   onDelete,
   onQrCode,
@@ -4811,6 +4830,7 @@ function ActivityCard({
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
                 <span className="badge border-red-300 bg-red-100 text-red-800" title={activity.reliability_status === "rejetee" ? "Rejetée par ODC : à corriger" : "Signalée par ODC : à corriger"}><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.reliability_status === "rejetee" ? "Rejetée · à corriger" : "Signalée · à corriger"}</span>
                 <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
+                {onReject && <button type="button" onClick={onReject} className="rounded-lg border border-red-300 bg-white px-2.5 py-1.5 text-xs font-bold text-red-800 hover:bg-red-100">Rejeter avec ce motif</button>}
               </div>
             )}
             <span
