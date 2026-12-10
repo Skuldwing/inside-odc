@@ -281,6 +281,8 @@ export default function Activities({
 
         return {
           id: a.id,
+          created_at: a.created_at || null,
+          nouvelle: Boolean(isAdmin && a.partner_id && a.created_at && Date.now() - new Date(a.created_at).getTime() >= 0 && Date.now() - new Date(a.created_at).getTime() <= 7 * 24 * 60 * 60 * 1000),
           title: a.title || "Activité sans titre",
           description: a.description || "",
           partner_id: a.partner_id || null,
@@ -491,6 +493,9 @@ export default function Activities({
       if (status !== "all" && a.status !== status) return false;
       if (attentionFilter === "flagged" && !a.a_corriger) return false;
       if (attentionFilter === "normal" && a.a_corriger) return false;
+      if (attentionFilter === "signalees" && (!a.needs_attention || a.reliability_status === "rejetee")) return false;
+      if (attentionFilter === "rejetees" && a.reliability_status !== "rejetee") return false;
+      if (attentionFilter === "nouvelles" && !a.nouvelle) return false;
       if (realisePar === "direct" && a.par_un_coach) return false;
       if (realisePar === "coachs" && !a.par_un_coach) return false;
       if (q && !(a.title || "").toLowerCase().includes(q)) return false;
@@ -1328,7 +1333,7 @@ export default function Activities({
     activeFilterChips.push({
       key: "attention",
       label: "Repérage",
-      value: attentionFilter === "flagged" ? "À corriger" : "Normales",
+      value: ({ flagged: "À corriger", normal: "Normales", signalees: "Signalées", rejetees: "Rejetées", nouvelles: "Nouvelles" })[attentionFilter] || "À corriger",
       clear: () => setAttentionFilter("all"),
     });
   }
@@ -1566,6 +1571,9 @@ export default function Activities({
             <option value="all">Toutes les couleurs</option>
             <option value="flagged">À corriger (rouge)</option>
             <option value="normal">Normales (blanc)</option>
+            {isAdmin && <option value="signalees">Signalées par ODC</option>}
+            {isAdmin && <option value="rejetees">Rejetées</option>}
+            {isAdmin && <option value="nouvelles">Nouvelles (7 derniers jours)</option>}
           </select>
         </div>
       </section>
@@ -4610,12 +4618,13 @@ function ActivityGridCard({
           : `${activity.partner} · ${activity.device}`}
       </p>
       <div className="flex flex-wrap items-center gap-2">
+        {activity.nouvelle && <span className="badge border-violet-300 bg-violet-100 text-violet-800">Nouveau</span>}
         {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
         {activity.start_time && activity.end_time && <span className="text-xs font-semibold text-slate-600">🕒 {activity.start_time} – {activity.end_time}</span>}
       </div>
       {activity.a_corriger && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
-          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />Signalée · à corriger</span>
+          <span className="badge w-fit border-red-300 bg-red-100 text-red-800"><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.reliability_status === "rejetee" ? "Rejetée · à corriger" : "Signalée · à corriger"}</span>
           <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
         </div>
       )}
@@ -4797,9 +4806,10 @@ function ActivityCard({
               {activity.statusLabel}
             </span>
             {activity.mode === "ligne" && <span className="badge border-sky-300 bg-sky-100 text-sky-800">🌐 ACTIVITÉ EN LIGNE</span>}
+            {activity.nouvelle && <span className="badge border-violet-300 bg-violet-100 text-violet-800">Nouveau</span>}
             {activity.a_corriger && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
-                <span className="badge border-red-300 bg-red-100 text-red-800" title="Signalée par ODC : à corriger"><AlertTriangle className="mr-1 inline h-3 w-3" />Signalée · à corriger</span>
+                <span className="badge border-red-300 bg-red-100 text-red-800" title={activity.reliability_status === "rejetee" ? "Rejetée par ODC : à corriger" : "Signalée par ODC : à corriger"}><AlertTriangle className="mr-1 inline h-3 w-3" />{activity.reliability_status === "rejetee" ? "Rejetée · à corriger" : "Signalée · à corriger"}</span>
                 <span className="max-w-full break-words text-xs font-semibold text-red-900"><b>Pourquoi :</b> {(activity.reliability_status === "rejetee" ? activity.validation_motif : activity.attention_comment) || activity.validation_motif || "Commentaire manquant — ouvre le détail."}</span>
               </div>
             )}
