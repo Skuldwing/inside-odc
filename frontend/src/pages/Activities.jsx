@@ -4615,7 +4615,7 @@ function ActivityGridCard({
         : "—";
 
   return (
-    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card flex h-full flex-col gap-2 p-3 pl-4 ${activity.a_corriger ? "activity-card--attention" : activity.corrigee_le && activity.reliability_status === "a_verifier" ? "activity-card--corrected" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words font-semibold text-slate-900">
@@ -4747,7 +4747,7 @@ function ActivityCard({
   };
 
   return (
-    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : ""}`}>
+    <div className={`activity-card ${cardPadding} pl-6 ${activity.a_corriger ? "activity-card--attention" : activity.corrigee_le && activity.reliability_status === "a_verifier" ? "activity-card--corrected" : ""}`}>
       <div className="activity-card-accent" />
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 lg:flex-1">
