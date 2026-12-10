@@ -52,6 +52,7 @@ import {
   useToast,
   useConfirm,
   EmptyState,
+  PageHeader,
 } from "../components/ui";
 import { useAuth } from "../auth/useAuth";
 import StatutValidation from "../components/StatutValidation";
@@ -1370,53 +1371,29 @@ export default function Activities({
           pendant le défilement, donc « Nouvelle activité » est toujours à
           portée sans remonter en haut de la page. L'écart est lu depuis la
           variable CSS publiée par l'en-tête, jamais deviné en dur. */}
-      <section
-        className="sticky z-20 rounded-2xl border border-slate-800 bg-slate-950 p-3 text-white shadow-lg shadow-slate-900/10 lg:p-3.5"
-        style={{ top: "var(--app-header-h, 4rem)" }}
-      >
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/15 text-orange-300 ring-1 ring-orange-300/20">
-              <CalendarDays className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-orange-300">Suivi des programmes</p>
-              <h1 className="text-xl font-bold tracking-tight text-white lg:text-2xl">Activités</h1>
-              <p className="mt-0.5 text-xs text-slate-300">
-                Planification, présence et suivi des activités terrain.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-            <div
-              role="group"
-              aria-label="Mode d'affichage"
-              className="flex max-w-full flex-shrink-0 overflow-x-auto rounded-xl border border-white/15 bg-white/5 p-1"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode("sections")}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${viewMode === "sections" ? "bg-orange-500 text-white shadow-sm" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
-              >
-                <Layers className="w-4 h-4" />
-                Par section
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("liste")}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${viewMode === "liste" ? "bg-orange-500 text-white shadow-sm" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
-              >
-                <List className="w-4 h-4" />
-                Liste complète
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("calendrier")}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${viewMode === "calendrier" ? "bg-orange-500 text-white shadow-sm" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
-              >
-                <CalendarDays className="w-4 h-4" />
-                Calendrier
-              </button>
+      <PageHeader
+        eyebrow="Suivi des programmes"
+        title="Activités"
+        subtitle="Planification, présence et suivi des activités terrain."
+        actions={
+          <>
+            <div role="group" aria-label="Mode d'affichage" className="segment">
+              {[
+                ["sections", "Par section", Layers],
+                ["liste", "Liste complète", List],
+                ["calendrier", "Calendrier", CalendarDays],
+              ].map(([mode, libelle, Icone]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  aria-pressed={viewMode === mode}
+                  className={`segment-bouton ${viewMode === mode ? "segment-bouton-actif" : ""}`}
+                >
+                  <Icone className="w-4 h-4" aria-hidden="true" />
+                  {libelle}
+                </button>
+              ))}
             </div>
             {!isViewer && (
               <button className="btn-primary" onClick={openUploadModal}>
@@ -1424,9 +1401,9 @@ export default function Activities({
                 Nouvelle activité
               </button>
             )}
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
       <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <CountCard label="Total" value={stats.total} icon={CalendarDays} accent="orange" />
@@ -1438,7 +1415,7 @@ export default function Activities({
       {/* La recherche reste toujours accessible ; partenaire, coach, dispositif et
           statut se replient, avec leurs valeurs actives resumees en pastilles.
           Le panneau deplie occupait 290 px avant la premiere activite. */}
-      <section className="card rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4 lg:p-5">
+      <section className="bande-outils">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 w-4 h-4" />
@@ -4356,21 +4333,18 @@ function CalendarView({
 /* Carte statistique moderne : l'orange Sonatel/ODC porte l'identité.
    Chaque carte a une icône dans un cercle coloré, un chiffre XL et un
    hover qui l'élève avec une ombre orange. */
+/* Tuile de chiffre, la même que celle du tableau de bord (index.css,
+   « .kpi-tuile ») : une seule couleur d'accent. `accent` est gardé pour les
+   appels existants. */
+// eslint-disable-next-line no-unused-vars
 function CountCard({ label, value, icon: Icon, accent = "orange" }) {
-  const accents = {
-    orange: "border-orange-200 bg-gradient-to-br from-orange-50 to-white text-orange-700",
-    slate: "border-sky-200 bg-gradient-to-br from-sky-50 to-white text-sky-700",
-    emerald: "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white text-emerald-700",
-  };
   return (
-    <div className={`stat-card !p-3 rounded-xl hover:translate-y-0 hover:shadow-md ${accents[accent] || accents.orange}`}>
-      {Icon && (
-        <div className={`stat-card-icon !top-3 !right-3 !h-8 !w-8 rounded-lg ${accents[accent] || accents.orange}`}>
-          <Icon className="h-4 w-4" />
-        </div>
-      )}
-      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">{label}</p>
-      <p className={`mt-1 text-2xl font-extrabold leading-tight ${accents[accent]?.split(" ").find((c) => c.startsWith("text-")) || "text-orange-700"}`}>{value}</p>
+    <div className="kpi-tuile kpi-tuile-compacte">
+      <div className="flex items-start justify-between gap-3">
+        <p className="kpi-libelle">{label}</p>
+        {Icon && <Icon className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />}
+      </div>
+      <p className="kpi-valeur">{value}</p>
     </div>
   );
 }

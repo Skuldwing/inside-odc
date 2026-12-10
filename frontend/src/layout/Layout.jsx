@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import Sidebar from "./Sidebar";
-import Header from "./Header";
+import TopNav from "./TopNav";
 import OnboardingTour from "../components/OnboardingTour";
 import CommandPalette from "../components/ui/CommandPalette";
 import { useAuth } from "../auth/useAuth";
@@ -11,11 +10,7 @@ import ErreurPage from "../components/ErreurPage";
 
 export default function Layout() {
   const { isAdmin, isTeamOdc } = useAuth();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("sidebar_collapsed") === "true"
-  );
   const location = useLocation();
 
   /* Le titre de l'en-tete etait derive du chemin d'URL : une application en
@@ -88,11 +83,16 @@ export default function Layout() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const toggleCollapsed = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    localStorage.setItem("sidebar_collapsed", String(next));
-  };
+  /* La charte Orange (index.css, « .charte-orange ») vaut pour tout
+     l'espace de travail, sauf Xallette Space, qui a son propre univers.
+     Elle est posée sur <body> et non sur ce conteneur : les fenêtres
+     (modales, menus) sont rendues hors de la page, directement dans <body>,
+     et doivent la recevoir aussi. */
+  const charte = !location.pathname.startsWith("/cm-xalette");
+  useEffect(() => {
+    document.body.classList.toggle("charte-orange", charte);
+    return () => document.body.classList.remove("charte-orange");
+  }, [charte]);
 
   return (
     <div className="min-h-screen">
@@ -104,30 +104,12 @@ export default function Layout() {
         isAdmin={isAdmin}
         isTeamOdc={isTeamOdc}
       />
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {/* Toute la navigation tient dans la barre du haut : plus de barre
+          latérale (layout/TopNav.jsx). */}
+      <TopNav onOpenSearch={() => setSearchOpen(true)} />
 
-      <Sidebar
-        sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
-        collapsed={collapsed}
-        onToggle={toggleCollapsed}
-      />
-
-      <div
-        className={collapsed ? "lg:pl-16" : "lg:pl-64"}
-        style={{ transition: "padding-left 0.3s" }}
-      >
-        <Header
-          onMenuClick={() => setSidebarOpen(true)}
-          onOpenSearch={() => setSearchOpen(true)}
-        />
-
-        <main className="p-4 lg:p-6">
+      <div>
+        <main className="app-main">
           <div key={location.pathname} className="anim-page-enter">
             {/* Une erreur dans une page reste dans la page : le menu et
                 l'en-tête restent utilisables, et l'écran dit ce qui s'est

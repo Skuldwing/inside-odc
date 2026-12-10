@@ -45,6 +45,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import api from "../api";
 import { useAuth } from "../auth/useAuth";
+import { PageHeader } from "../components/ui";
 import { lireReserve, BadgeReserve } from "../components/Reserve";
 import RapportMensuelModal from "./RapportMensuel";
 
@@ -340,35 +341,27 @@ export default function Dashboard() {
         </div>
       )}
 
-      <section className="relative isolate overflow-hidden rounded-[22px] border border-orange-200/80 bg-gradient-to-r from-white via-orange-50/70 to-amber-50/40 p-5 shadow-sm lg:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">
-              Pilotage stratégique
-            </p>
-            <h1 className="mt-1 text-2xl lg:text-3xl font-semibold text-slate-900">
-              Centre de pilotage
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Vue consolidée des activités, objectifs et qualité de données.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="badge border-orange-200 bg-orange-50 text-orange-700">
+      <PageHeader
+        eyebrow="Centre de pilotage"
+        title="Tableau de bord"
+        subtitle="Vue consolidée des activités, objectifs et qualité de données."
+        actions={
+          <>
+            <span className="badge border-slate-300 bg-white text-slate-800">
               <Calendar className="mr-1 h-3.5 w-3.5" />
               {todayLabel}
             </span>
             {isAdmin && (
-              <span className="badge border-emerald-200 bg-emerald-50 text-emerald-700">
+              <span className="badge border-slate-300 bg-white text-slate-800">
                 <TrendingUp className="mr-1 h-3.5 w-3.5" />
                 {totals.partners_active || 0} partenaires actifs
               </span>
             )}
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
-      <section className="card p-4 lg:p-5">
+      <section className="bande-outils">
         {/* Le panneau de filtres occupait tout l'espace avant le moindre chiffre.
             Il est desormais replie par defaut ; la ligne de filtres actifs reste
             visible, pour qu'on sache toujours ce qu'on est en train de regarder. */}
@@ -889,28 +882,21 @@ function DashboardSkeleton() {
   );
 }
 
+/* Tuile de chiffre, à la charte Orange : filet noir en haut (orange pour le
+   chiffre principal), libellé, grand chiffre noir, icône orange. Une seule
+   couleur d'accent : les cinq dégradés (vert, turquoise, orange, bleu,
+   indigo) ne disaient rien de plus que le libellé. `accent` est gardé pour
+   les appels existants. */
+// eslint-disable-next-line no-unused-vars
 function HeroKpiCard({ label, value, icon: Icon, accent, hint, prominent = false }) {
   return (
-    <div
-      className={
-        prominent
-          ? "relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-md shadow-slate-300/40"
-          : "relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 p-6 shadow-sm shadow-slate-300/40"
-      }
-    >
-      <div className="absolute -top-10 -right-10 h-28 w-28 rounded-full bg-slate-100/70" />
-      <div className="relative flex items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{value}</p>
-          <p className="mt-1 text-xs text-slate-500">{hint}</p>
-        </div>
-        <div
-          className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white ${accent}`}
-        >
-          <Icon className="h-5 w-5" />
-        </div>
+    <div className={`kpi-tuile ${prominent ? "kpi-tuile-principale" : ""}`}>
+      <div className="flex items-start justify-between gap-3">
+        <p className="kpi-libelle">{label}</p>
+        <Icon className="h-5 w-5 shrink-0 text-orange-500" aria-hidden="true" />
       </div>
+      <p className="kpi-valeur">{value}</p>
+      <div className="kpi-aide">{hint}</div>
     </div>
   );
 }

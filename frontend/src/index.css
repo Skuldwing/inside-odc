@@ -6,27 +6,29 @@
 
 :root {
   color-scheme: light;
-  --bg: #f6f8fc;
-  --bg-soft: #edf2fb;
+  /* Charte Orange : noir, blanc, orange, et des gris neutres. */
+  --bg: #ffffff;
+  --bg-soft: #f4f4f4;
   --card: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
+  --text: #000000;
+  --muted: #595959;
+  --line: #cccccc;
   --primary: #FF7900;
-  --primary-strong: #DE6A00;
+  --primary-strong: #F16E00;
   --success: #10b981;
   --warning: #f59e0b;
   --danger: #ef4444;
 }
 
+/* Helvetica, la police de la marque Orange. Installée sur iPhone et Mac, pas
+   sur Android ni Windows, et sa licence interdit de la servir depuis le
+   site : ailleurs, Arimo, libre, au dessin d'Arial. Un navigateur ne
+   télécharge Arimo que s'il n'a pas trouvé Helvetica. */
 body {
   margin: 0;
-  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Helvetica Neue", Helvetica, Arimo, Arial, ui-sans-serif, sans-serif;
   color: var(--text);
-  background:
-    radial-gradient(1100px 700px at 5% -10%, #FEE9D6 0%, transparent 55%),
-    radial-gradient(900px 700px at 95% 0%, #dbeafe 0%, transparent 50%),
-    linear-gradient(180deg, #f8fbff 0%, var(--bg) 45%, var(--bg-soft) 100%);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -44,13 +46,14 @@ body {
   h2,
   h3,
   h4 {
-    font-family: "Sora", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: "Helvetica Neue", Helvetica, Arimo, Arial, ui-sans-serif, sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
 
   ::selection {
-    background: #FED3AC;
-    color: #7c2d12;
+    background: #FF7900;
+    color: #000000;
   }
 }
 
@@ -144,7 +147,6 @@ body {
     border-color: #eee5db;
     box-shadow: 0 14px 36px rgb(63 45 28 / 0.10);
   }
-  .app-topbar { background: #fcf8f3; border-color: #eee5db; }
   .odc-sidebar-header { background: #fcf8f3; border-color: #eee5db; }
   .app-brand-wordmark {
     display: inline-block;
@@ -539,8 +541,8 @@ body {
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #12100E;
-  --bg-soft: #17150F;
+  --bg: #141414;
+  --bg-soft: #1b1b1b;
   --card: #1C1A17;
   --text: #F2EFEC;
   --muted: #9C948D;
@@ -551,10 +553,7 @@ body {
 
 :root[data-theme="dark"] body {
   color: var(--text);
-  background:
-    radial-gradient(1100px 700px at 5% -10%, #2A1B0C 0%, transparent 55%),
-    radial-gradient(900px 700px at 95% 0%, #131C2B 0%, transparent 50%),
-    linear-gradient(180deg, #15130F 0%, var(--bg) 45%, var(--bg-soft) 100%);
+  background: var(--bg);
 }
 
 :root[data-theme="dark"] ::selection {
@@ -862,3 +861,428 @@ body {
 .police-formulaire h4 {
   letter-spacing: -0.01em;
 }
+
+
+/* ============================================================
+   CHARTE ORANGE
+   ------------------------------------------------------------
+   Noir, blanc, orange #FF7900 ; angles droits ; texte gras ; des
+   couleurs réservées aux états (vert, rouge, ambre). Comme le site
+   d'Orange Digital Center.
+
+   Posée sur l'espace de travail (Layout, classe « charte-orange »),
+   sauf Xallette Space. Les composants partagés sont redéfinis dans
+   le calque « components », sous :where() : leur spécificité reste
+   celle d'une classe, et une classe utilitaire posée sur le même
+   élément (un fond rouge sur une carte signalée) l'emporte toujours.
+   ============================================================ */
+@layer components {
+  :where(.charte-orange) .card,
+  :where(.charte-orange) .card-solid,
+  :where(.charte-orange) .surface-glass {
+    border-radius: 0;
+    border: 1px solid #d6d6d6;
+    background: #ffffff;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  :where(.charte-orange) .page-title { font-size: 1.75rem; font-weight: 700; color: #000; }
+  :where(.charte-orange) .page-subtitle { color: #595959; }
+
+  :where(.charte-orange) .input,
+  :where(.charte-orange) .select {
+    border-radius: 0;
+    border: 2px solid #cccccc;
+    background: #ffffff;
+    color: #000000;
+  }
+  :where(.charte-orange) .input:hover,
+  :where(.charte-orange) .select:hover { border-color: #999999; }
+  :where(.charte-orange) .input:focus,
+  :where(.charte-orange) .select:focus {
+    border-color: #000000;
+    background: #ffffff;
+    box-shadow: none;
+    outline: none;
+  }
+
+  :where(.charte-orange) .btn {
+    border-radius: 0;
+    font-weight: 700;
+    box-shadow: none;
+  }
+  /* Bouton principal : orange, texte noir — 9:1, là où le blanc sur orange
+     plafonne à 2,9:1. Au survol, il passe au noir. */
+  :where(.charte-orange) .btn-primary { background: #FF7900; color: #000000; }
+  :where(.charte-orange) .btn-primary:hover { background: #000000; color: #ffffff; }
+  :where(.charte-orange) .btn-primary:active { background: #333333; color: #ffffff; }
+  :where(.charte-orange) .btn-dark { background: #000000; color: #ffffff; }
+  :where(.charte-orange) .btn-dark:hover { background: #FF7900; color: #000000; }
+  :where(.charte-orange) .btn-ghost { color: #000000; }
+  :where(.charte-orange) .btn-ghost:hover { background: #eeeeee; }
+  :where(.charte-orange) .btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border: 2px solid #000000; background: #ffffff; color: #000000;
+    font-weight: 700; border-radius: 0;
+  }
+  :where(.charte-orange) .btn-secondary:hover { background: #000000; color: #ffffff; }
+
+  :where(.charte-orange) .badge { border-radius: 3px; font-weight: 700; }
+
+  :where(.charte-orange) .icon-btn { border-radius: 0; border-color: #cccccc; color: #000000; }
+  :where(.charte-orange) .icon-btn:hover { border-color: #000000; background: #000000; color: #ffffff; }
+  :where(.charte-orange) .icon-btn-danger:hover { border-color: #CD3C14; background: #CD3C14; color: #ffffff; }
+
+  /* En-tête de tableau : noir, texte blanc, filet orange — comme les listes
+     du site d'Orange Digital Center. */
+  :where(.charte-orange) .table-head {
+    background: #000000;
+    color: #ffffff;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    border-bottom: 3px solid #FF7900;
+  }
+  :where(.charte-orange) .table-row:hover { background: #f4f4f4; }
+
+  :where(.charte-orange) .stat-card {
+    border-radius: 0;
+    border-color: #d6d6d6;
+    box-shadow: none;
+    transform: none;
+  }
+  :where(.charte-orange) .stat-card:hover { border-color: #000000; box-shadow: none; transform: none; }
+  :where(.charte-orange) .stat-card-value { color: #000000; font-weight: 700; }
+  :where(.charte-orange) .stat-card-label { color: #595959; font-weight: 700; }
+
+  :where(.charte-orange) .activity-card {
+    border-radius: 0;
+    border-color: #d6d6d6;
+    background: #ffffff;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  :where(.charte-orange) .activity-card:hover { border-color: #000000; box-shadow: none; transform: none; }
+  :where(.charte-orange) .activity-card-accent { background: #FF7900; }
+}
+
+/* Angles droits partout dans l'espace de travail, sauf les ronds voulus
+   (avatars, pastilles, points d'état : rounded-full). Ici la règle doit
+   battre les classes utilitaires : deux classes, hors calque. */
+.charte-orange :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl,
+  [class*="rounded-["], [class*="rounded-t-"], [class*="rounded-b-"], [class*="rounded-l-"], [class*="rounded-r-"]) {
+  border-radius: 0;
+}
+.charte-orange :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 2px;
+  border-radius: 0;
+}
+:root[data-theme="dark"] .charte-orange :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: #ffffff;
+}
+/* Les dégradés orange (boutons, pastilles d'icône) deviennent un aplat. */
+.charte-orange :is(.bg-gradient-to-r, .bg-gradient-to-br, .bg-gradient-to-b, .bg-gradient-to-l, .bg-gradient-to-tr).from-orange-400,
+.charte-orange :is(.bg-gradient-to-r, .bg-gradient-to-br, .bg-gradient-to-b, .bg-gradient-to-l, .bg-gradient-to-tr).from-orange-500,
+.charte-orange :is(.bg-gradient-to-r, .bg-gradient-to-br, .bg-gradient-to-b, .bg-gradient-to-l, .bg-gradient-to-tr).from-orange-600 {
+  background-image: none;
+  background-color: #FF7900;
+}
+
+/* ── Contenu ── */
+.app-main {
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 2rem;
+}
+@media (min-width: 1024px) {
+  .app-main { padding: 1.75rem 2rem 3rem; }
+}
+
+/* ── En-tête de page : titre orange, filet gris ── */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #cccccc;
+}
+.page-header-eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #595959;
+}
+/* #F16E00 et non #FF7900 : sur blanc, un titre de cette taille demande
+   3:1 ; l'orange de la marque plafonne à 2,9:1. */
+.page-header-titre {
+  margin-top: 0.15rem;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 700;
+  color: #F16E00;
+}
+@media (min-width: 1024px) {
+  .page-header-titre { font-size: 2rem; }
+}
+.page-header-sous-titre {
+  margin-top: 0.35rem;
+  font-size: 0.95rem;
+  color: #595959;
+}
+:root[data-theme="dark"] .page-header { border-color: #333333; }
+:root[data-theme="dark"] .page-header-titre { color: #FF7900; }
+:root[data-theme="dark"] .page-header-eyebrow,
+:root[data-theme="dark"] .page-header-sous-titre { color: #a6a6a6; }
+
+/* ── Barre de navigation (layout/TopNav.jsx) ── */
+.app-topbar {
+  background: #000000;
+  color: #ffffff;
+  border-bottom: 1px solid #333333;
+}
+:root[data-theme="dark"] header.app-topbar {
+  background: #000000 !important;
+  border-color: #333333 !important;
+}
+.topnav-inner {
+  max-width: 1680px;
+  margin: 0 auto;
+  height: 4rem;
+  padding: 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+@media (min-width: 1024px) {
+  .topnav-inner { height: 4.5rem; padding: 0 2rem; }
+}
+.topnav-marque { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; }
+.topnav-marque-nom {
+  padding-left: 0.75rem;
+  border-left: 1px solid #444444;
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: #ffffff;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .topnav-marque-nom { display: none; }
+}
+/* Toute la navigation tient sur une ligne à partir de 1280 px ; en dessous,
+   le bouton de menu la déplie sous la barre. */
+.topnav-nav { display: none; height: 100%; align-items: stretch; gap: 0.125rem; min-width: 0; }
+@media (min-width: 1280px) {
+  .topnav-nav { display: flex; }
+}
+.topnav-link {
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.7rem;
+  border: 0;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.topnav-link:hover { color: #FF7900; }
+/* Le soulignement est une ombre portée, pas une bordure : les règles du
+   mode sombre recolorent les bordures, et un filet gris apparaissait
+   au-dessus de chaque entrée. */
+.topnav-link-actif { color: #FF7900; box-shadow: inset 0 -4px 0 #FF7900; }
+/* Sous 1440 px, les entrées perdent leur icône, puis le nom de la
+   plateforme, pour que la barre tienne sur une ligne. */
+@media (max-width: 1439px) {
+  .topnav-icone { display: none; }
+  .topnav-link { padding: 0 0.6rem; }
+}
+.topnav-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  min-width: 15rem;
+  padding: 0.5rem 0;
+  background: #000000;
+  border-top: 3px solid #FF7900;
+  box-shadow: 0 14px 28px rgb(0 0 0 / 0.35);
+}
+.topnav-menu-droite { left: auto; right: 0; }
+.topnav-menu-titre {
+  padding: 0.5rem 1rem 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #999999;
+}
+.topnav-menu-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 1rem;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+.topnav-menu-link:hover { background: #1a1a1a; color: #FF7900; }
+.topnav-menu-link-actif { color: #FF7900; box-shadow: inset 4px 0 0 #FF7900; }
+.topnav-menu-separation { margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid #333333; }
+.topnav-outils { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+.topnav-recherche {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 0.7rem;
+  border: 1px solid #444444;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.topnav-recherche:hover { border-color: #FF7900; color: #FF7900; }
+.topnav-recherche kbd {
+  font: inherit;
+  font-size: 0.7rem;
+  color: #999999;
+  border: 1px solid #444444;
+  padding: 0 0.3rem;
+}
+/* La cloche des notifications garde son composant ; ici, ses couleurs. */
+.topnav-cloche button[aria-label="Notifications"] {
+  height: 2.5rem;
+  width: 2.5rem;
+  border-radius: 0;
+  border-color: #444444;
+  background: transparent;
+  color: #ffffff;
+}
+.topnav-cloche button[aria-label="Notifications"]:hover { border-color: #FF7900; color: #FF7900; background: transparent; }
+.topnav-compte { display: inline-flex; align-items: center; gap: 0.35rem; height: 2.75rem; padding: 0 0.25rem; color: #ffffff; }
+.topnav-compte:hover { color: #FF7900; }
+.topnav-compte-entete { min-width: 16rem; padding: 0.5rem 1rem 0.75rem; }
+.topnav-theme {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid #444444;
+  color: #dddddd;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.topnav-theme:hover { border-color: #FF7900; color: #FF7900; }
+.topnav-theme-actif,
+.topnav-theme-actif:hover { background: #FF7900; border-color: #FF7900; color: #000000; }
+.topnav-burger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  width: 2.75rem;
+  color: #ffffff;
+}
+.topnav-burger:hover { color: #FF7900; }
+@media (min-width: 1280px) {
+  .topnav-burger, .topnav-mobile { display: none; }
+}
+.topnav-mobile {
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
+  padding-bottom: 1rem;
+  background: #000000;
+  border-top: 1px solid #333333;
+}
+.topnav-mobile-compte {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid #333333;
+}
+
+/* ── Bande d'outils (filtres, recherche) : un aplat gris, comme la barre
+   de recherche du site d'Orange Digital Center ── */
+.bande-outils {
+  background: #eeeeee;
+  padding: 1rem;
+}
+@media (min-width: 1024px) {
+  .bande-outils { padding: 1rem 1.25rem; }
+}
+:root[data-theme="dark"] .bande-outils { background: #1b1b1b; }
+
+/* ── Tuile de chiffre ── */
+.kpi-tuile {
+  background: #ffffff;
+  border: 1px solid #d6d6d6;
+  border-top: 4px solid #000000;
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+.kpi-tuile-principale { border-top-color: #FF7900; }
+.kpi-libelle { font-size: 0.9rem; font-weight: 700; color: #000000; line-height: 1.25; }
+.kpi-valeur { margin-top: 0.6rem; font-size: 2.25rem; line-height: 1.05; font-weight: 700; color: #000000; letter-spacing: -0.02em; }
+.kpi-aide { margin-top: 0.35rem; font-size: 0.75rem; color: #595959; }
+:root[data-theme="dark"] .kpi-tuile { background: #1b1b1b; border-color: #333333; border-top-color: #ffffff; }
+:root[data-theme="dark"] .kpi-tuile-principale { border-top-color: #FF7900; }
+:root[data-theme="dark"] .kpi-libelle,
+:root[data-theme="dark"] .kpi-valeur { color: #ffffff; }
+:root[data-theme="dark"] .kpi-aide { color: #a6a6a6; }
+
+.kpi-tuile-compacte { padding: 0.85rem 1rem 1rem; }
+.kpi-tuile-compacte .kpi-valeur { margin-top: 0.4rem; font-size: 1.85rem; }
+
+/* ── Contrôle segmenté (modes d'affichage) ── */
+.segment {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 2px solid #000000;
+  background: #ffffff;
+}
+.segment-bouton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #000000;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.segment-bouton + .segment-bouton { border-left: 1px solid #cccccc; }
+.segment-bouton:hover { background: #eeeeee; }
+.segment-bouton-actif,
+.segment-bouton-actif:hover { background: #000000; color: #ffffff; }
+:root[data-theme="dark"] .segment { border-color: #ffffff; background: #141414; }
+:root[data-theme="dark"] .segment-bouton { color: #ffffff; }
+:root[data-theme="dark"] .segment-bouton:hover { background: #262626; }
+:root[data-theme="dark"] .segment-bouton-actif,
+:root[data-theme="dark"] .segment-bouton-actif:hover { background: #ffffff; color: #000000; }
+
+/* Dans le menu du téléphone, le nom du menu (« Gestion ») au-dessus de ses
+   sections (« Animation », « Référentiel »). */
+.topnav-menu-groupe {
+  padding: 0.75rem 1rem 0.1rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #FF7900;
+}
+
+/* Mode sombre : le violet des bandeaux de réserve restait clair. */
+:root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .bg-purple-50 { background-color: #201830 !important; }
+:root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .text-purple-900,
+:root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .text-purple-800 { color: #CDB8F0 !important; }
