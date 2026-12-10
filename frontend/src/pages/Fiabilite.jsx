@@ -627,18 +627,14 @@ export default function Fiabilite() {
         icon={ShieldAlert}
       />
 
-      <nav className="flex flex-wrap gap-2" aria-label="Sections">
+      <nav className="segment" aria-label="Sections">
         {SECTIONS.map(({ key, label, Icone }) => (
           <button
             key={key}
             type="button"
             onClick={() => setSection(key)}
             aria-pressed={section === key}
-            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-              section === key
-                ? "bg-orange-500 text-white shadow-sm shadow-orange-200"
-                : "border border-orange-200 bg-white text-orange-800 hover:bg-orange-50"
-            }`}
+            className={`segment-bouton ${section === key ? "segment-bouton-actif" : ""}`}
           >
             <Icone className="h-4 w-4" />
             {label}

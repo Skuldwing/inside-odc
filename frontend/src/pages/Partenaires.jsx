@@ -202,21 +202,19 @@ export default function Partenaires() {
           onAdd={handleAdd}
         />
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div role="group" aria-label="Affichage" className="segment">
           <button
             onClick={() => setViewMode("cartes")}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm transition-colors ${
-              viewMode === "cartes" ? "bg-orange-500 text-white" : "text-slate-500 hover:bg-slate-50"
-            }`}
+            aria-pressed={viewMode === "cartes"}
+            className={`segment-bouton ${viewMode === "cartes" ? "segment-bouton-actif" : ""}`}
           >
             <LayoutGrid className="w-4 h-4" />
             Cartes
           </button>
           <button
             onClick={() => setViewMode("kanban")}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm transition-colors ${
-              viewMode === "kanban" ? "bg-orange-500 text-white" : "text-slate-500 hover:bg-slate-50"
-            }`}
+            aria-pressed={viewMode === "kanban"}
+            className={`segment-bouton ${viewMode === "kanban" ? "segment-bouton-actif" : ""}`}
           >
             <Columns3 className="w-4 h-4" />
             Pipeline

@@ -32,7 +32,7 @@ import {
 import api from "../api";
 import { useAuth } from "../auth/useAuth";
 import AdminModal from "../components/admin/AdminModal";
-import { useToast, useConfirm, EmptyState } from "../components/ui";
+import { useToast, useConfirm, EmptyState, PageHeader } from "../components/ui";
 
 export const PROJECT_STATUSES = [
   { key: "non_demarre", label: "Non démarré", dot: "bg-slate-400", badge: "bg-slate-100 text-slate-600" },
@@ -392,35 +392,27 @@ export default function Mbootay() {
 
   return (
     <div className="space-y-8 pb-8">
-      <header className="relative isolate w-full overflow-hidden rounded-[20px] bg-slate-950 px-4 py-3 text-white shadow-lg shadow-slate-900/10 sm:px-6 sm:py-3.5">
-        <div className="absolute -right-12 -top-20 -z-10 h-72 w-72 rounded-full bg-orange-500/30 blur-3xl" />
-        <div className="absolute bottom-0 right-24 -z-10 h-40 w-40 rounded-full bg-amber-400/20 blur-3xl" />
-        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-orange-200">
-              <KanbanSquare className="h-3 w-3" /> ORANGE DIGITAL CENTER · SONATEL
-            </span>
-            <h1 className="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl">Mbootay</h1>
-            <p className="mt-1 max-w-xl text-xs leading-4 text-slate-300 sm:text-sm">
-              Les priorités de la semaine, les projets de l’équipe et leur progression au même endroit.
-            </p>
-          </div>
-          <button onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-orange-950/20 transition hover:bg-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-300 focus:ring-offset-2 focus:ring-offset-slate-950">
+      <PageHeader
+        eyebrow="Équipe ODC"
+        title="Mbootay"
+        subtitle="Les priorités de la semaine, les projets de l’équipe et leur progression au même endroit."
+        actions={
+          <button onClick={openCreate} className="btn-primary">
             <Plus className="h-4 w-4" /> Nouveau projet <ArrowRight className="h-4 w-4" />
           </button>
-        </div>
-      </header>
+        }
+      />
 
-      <nav className="grid grid-cols-2 gap-2 rounded-2xl border border-orange-100 bg-orange-50 p-2 sm:grid-cols-4" aria-label="Sections Mbootay">
+      <nav className="onglets flex overflow-x-auto" aria-label="Sections Mbootay">
         {[
           { key: "suivi", label: "Suivi", icon: CalendarDays },
           { key: "taches", label: "Mes tâches", icon: ListTodo },
           { key: "projets", label: "Projets de l’équipe", icon: Briefcase },
           { key: "checklist", label: "Checklist", icon: ClipboardCheck },
         ].map(({ key, label, icon: Icon }) => (
-          <button key={key} type="button" onClick={() => setActiveSection(key)} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold transition ${activeSection === key ? "bg-orange-500 text-white shadow-md shadow-orange-200" : "bg-white text-orange-800 hover:bg-orange-100"}`} aria-current={activeSection === key ? "page" : undefined}>
+          <button key={key} type="button" onClick={() => setActiveSection(key)} className={`onglet ${activeSection === key ? "onglet-actif" : ""}`} aria-current={activeSection === key ? "page" : undefined}>
             <Icon className="h-4 w-4" />{label}
-            {key === "taches" && myTasks.length > 0 && <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === key ? "bg-white/20 text-white" : "bg-orange-100 text-orange-800"}`}>{myTasks.length}</span>}
+            {key === "taches" && myTasks.length > 0 && <span className="rounded-full bg-black px-2 py-0.5 text-xs text-white">{myTasks.length}</span>}
           </button>
         ))}
       </nav>

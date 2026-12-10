@@ -58,7 +58,7 @@ function Presence({ lastSeenAt }) {
 import api from "../api";
 import AdminPinGate from "../components/AdminPinGate";
 import AdminModal from "../components/admin/AdminModal";
-import { useToast, useConfirm, EmptyState, StatTile } from "../components/ui";
+import { useToast, useConfirm, EmptyState, StatTile, PageHeader } from "../components/ui";
 
 const ROLES = [
   { value: "admin",   label: "Administrateur",  cls: "bg-orange-100 text-orange-700 border-orange-200" },
@@ -289,20 +289,16 @@ export default function Utilisateurs() {
     <AdminPinGate>
       <div className="space-y-6">
 
-        {/* Header */}
-        <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-lg shadow-slate-900/10 lg:p-6">
-          <div className="pointer-events-none absolute -right-10 -top-16 h-52 w-52 rounded-full bg-orange-500/20 blur-3xl" />
-          <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-orange-300">Administration</p>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight text-white lg:text-3xl">Utilisateurs</h1>
-              <p className="mt-1 text-sm text-slate-300">Gérez les accès, fonctions et invitations de l’équipe.</p>
-            </div>
-            <button onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-orange-950/20 transition hover:bg-orange-400">
+        <PageHeader
+          eyebrow="Administration"
+          title="Utilisateurs"
+          subtitle="Gérez les accès, fonctions et invitations de l’équipe."
+          actions={
+            <button onClick={openCreate} className="btn-primary">
               <Plus className="w-4 h-4" /> Nouvel utilisateur
             </button>
-          </div>
-        </section>
+          }
+        />
 
         {/* Stats */}
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">

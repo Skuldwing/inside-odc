@@ -1286,3 +1286,51 @@ body {
 :root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .bg-purple-50 { background-color: #201830 !important; }
 :root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .text-purple-900,
 :root[data-theme="dark"] :is(header, main, [role="dialog"], [role="region"]) .text-purple-800 { color: #CDB8F0 !important; }
+
+/* ── Onglets : texte noir gras, l'onglet ouvert souligné d'orange ── */
+.onglets { border-bottom: 1px solid #cccccc; }
+.onglet {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #000000;
+  white-space: nowrap;
+  transition: color 0.15s, box-shadow 0.15s;
+}
+.onglet:hover { color: #F16E00; }
+.onglet-actif,
+.onglet-actif:hover { color: #F16E00; box-shadow: inset 0 -4px 0 #FF7900; }
+:root[data-theme="dark"] .onglets { border-color: #333333; }
+:root[data-theme="dark"] .onglet { color: #ffffff; }
+:root[data-theme="dark"] .onglet:hover,
+:root[data-theme="dark"] .onglet-actif { color: #FF7900; }
+
+/* ── Passe 2 : ce que la charte retire partout ──
+   Les halos flous posés en décor, les dégradés pastel des cartes, les
+   petites ombres : une surface est blanche et bordée, rien de plus. Les
+   ombres fortes (menus, fenêtres) restent : elles disent qu'un élément
+   flotte au-dessus de la page. */
+.charte-orange .absolute:is(.blur-xl, .blur-2xl, .blur-3xl) { display: none; }
+.charte-orange [class*="bg-gradient-to-"]:is(
+  .from-white, .from-slate-50, .from-orange-50, .from-amber-50, .from-sky-50, .from-blue-50,
+  .from-emerald-50, .from-teal-50, .from-fuchsia-50, .from-violet-50, .from-purple-50,
+  .from-indigo-50, .from-pink-50, .from-rose-50,
+  [class*="from-orange-50\/"], [class*="from-white\/"], [class*="from-slate-50\/"]
+) {
+  background-image: none;
+  background-color: #ffffff;
+}
+:root[data-theme="dark"] .charte-orange [class*="bg-gradient-to-"]:is(
+  .from-white, .from-slate-50, .from-orange-50, .from-amber-50, .from-sky-50, .from-blue-50,
+  .from-emerald-50, .from-teal-50, .from-fuchsia-50, .from-violet-50, .from-purple-50,
+  .from-indigo-50, .from-pink-50, .from-rose-50,
+  [class*="from-orange-50\/"], [class*="from-white\/"], [class*="from-slate-50\/"]
+) {
+  background-color: #1b1b1b;
+}
+.charte-orange main :is(.shadow, .shadow-sm, .shadow-md) { box-shadow: none; }
