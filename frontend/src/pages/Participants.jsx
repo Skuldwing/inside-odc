@@ -4,7 +4,7 @@ import { useSearchParams, Link } from "react-router-dom";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import api from "../api";
-import { EmptyState, DensityToggle, useDensity, useToast, useConfirm } from "../components/ui";
+import { EmptyState, DensityToggle, useDensity, useToast, useConfirm, PageHeader } from "../components/ui";
 import { useAuth } from "../auth/useAuth";
 import Assiduite from "./Assiduite";
 
@@ -2519,16 +2519,31 @@ export default function Participants() {
           écriture de l'état civil. Le serveur refuse de toute façon. */}
       {isAdmin && <GenresManquants key={versionQualite} onChange={rechargerListe} />}
 
-      <section className="relative isolate overflow-hidden rounded-[22px] border border-orange-200/80 bg-gradient-to-r from-white via-orange-50/70 to-amber-50/40 p-5 shadow-sm lg:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Base unifiée</p>
-            <h1 className="mt-1 text-2xl lg:text-3xl font-semibold text-slate-900">
-              Participants / Bénéficiaires
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">Suivi complet des profils issus des activités.</p>
-          </div>
-          {!isViewer && (
+      <PageHeader
+        eyebrow="Base unifiée"
+        title="Participants / Bénéficiaires"
+        subtitle="Suivi complet des profils issus des activités."
+        actions={
+          <>
+            {/* La même matière, vue par ligne de présence ou par personne. */}
+            <div role="group" aria-label="Vue" className="segment">
+              {[
+                ["liste", "Liste", List],
+                ["assiduite", "Assiduité", TrendingUp],
+              ].map(([cle, libelle, Icone]) => (
+                <button
+                  key={cle}
+                  type="button"
+                  onClick={() => setVue(cle)}
+                  aria-pressed={vue === cle}
+                  className={`segment-bouton ${vue === cle ? "segment-bouton-actif" : ""}`}
+                >
+                  <Icone className="h-4 w-4" aria-hidden="true" />
+                  {libelle}
+                </button>
+              ))}
+            </div>
+            {!isViewer && (
             vue === "assiduite" ? (
               <button onClick={exportAssiduiteCsv} className="btn-primary" disabled={exportAssiduite}>
                 {exportAssiduite ? (
@@ -2551,28 +2566,9 @@ export default function Participants() {
               </button>
             )
           )}
-        </div>
-
-        {/* La même matière, vue par ligne de présence ou par personne. */}
-        <div className="mt-4 inline-flex rounded-xl border border-slate-200 bg-white p-1">
-          {[
-            ["liste", "Liste", List],
-            ["assiduite", "Assiduité", TrendingUp],
-          ].map(([cle, libelle, Icone]) => (
-            <button
-              key={cle}
-              type="button"
-              onClick={() => setVue(cle)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                vue === cle ? "bg-orange-500 text-white" : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              <Icone className="h-3.5 w-3.5" aria-hidden="true" />
-              {libelle}
-            </button>
-          ))}
-        </div>
-      </section>
+          </>
+        }
+      />
 
       {vue === "assiduite" && <Assiduite />}
 
@@ -2593,7 +2589,7 @@ export default function Participants() {
         <StatCard label="Femmes"         value={stats.female} />
       </section>
 
-      <section className="card p-4 lg:p-5">
+      <section className="bande-outils">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-slate-700">
           <Filter className="h-4 w-4 text-orange-500" aria-hidden="true" />
           <h2 className="text-sm font-semibold uppercase tracking-wide">Recherche et filtres</h2>
@@ -2895,14 +2891,15 @@ export default function Participants() {
   );
 }
 
+/* La tuile de chiffre commune (index.css, « .kpi-tuile »). */
 function StatCard({ label, value }) {
   return (
-    <div className="card p-4">
-      <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-      <div className="mt-2 flex items-center gap-2">
-        <UserRound className="h-4 w-4 text-orange-500" />
-        <p className="text-2xl font-semibold text-slate-900">{value}</p>
+    <div className="kpi-tuile kpi-tuile-compacte">
+      <div className="flex items-start justify-between gap-3">
+        <p className="kpi-libelle">{label}</p>
+        <UserRound className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
       </div>
+      <p className="kpi-valeur">{Number(value || 0).toLocaleString("fr-FR")}</p>
     </div>
   );
 }
