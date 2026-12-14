@@ -16,7 +16,6 @@ const campagnesRoutes = require("./routes/campagnes.routes");
 const importRoutes = require("./routes/import.routes");
 const dashboardRoutes = require("./routes/dashboard.routes");
 const budgetRoutes = require("./routes/budget.routes");
-const espaceRoutes = require("./routes/espace.routes");
 const audienceRoutes = require("./routes/audience.routes");
 const socialKpisRoutes = require("./routes/socialKpis.routes");
 const socialDashboardRoutes = require("./routes/socialDashboard.routes");
@@ -48,7 +47,6 @@ const { ensureIdentitesDistinctes } = require("./migrations/identitesDistinctes"
 const { ensureListeTelleQuelle } = require("./migrations/listeTelleQuelle");
 const { ensureReservePartenaire } = require("./migrations/reservePartenaire");
 const { ensureBudget } = require("./migrations/budget");
-const { ensureEspaceBeneficiaire } = require("./migrations/espaceBeneficiaire");
 const { ensureAudience, entretenirAudience } = require("./migrations/audience");
 const { ensureActivityDetailAndProfileSchema } = require("./migrations/activityDetailAndProfile");
 const { ensureActivityTasksSchema } = require("./migrations/activityTasks");
@@ -207,8 +205,6 @@ app.use("/import", importRoutes);
 app.use("/dashboard", dashboardRoutes);
 /* Reserve aux Admin + : les controles sont dans le routeur, pas ici. */
 app.use("/budget", budgetRoutes);
-/* Espace beneficiaire : public, protege par ses propres jetons. */
-app.use("/espace", espaceRoutes);
 /* Mesure d'audience : le signal est public, la synthese est reservee aux
    Admin +. Les deux controles vivent dans le routeur. */
 app.use("/audience", audienceRoutes);
@@ -912,19 +908,11 @@ pool.query(`
   }
 })();
 
-/* ── L'espace des beneficiaires, et les liens d'acces ── */
-(async () => {
-  try {
-    await ensureEspaceBeneficiaire();
-    console.log("Migration OK: espace beneficiaire");
-  } catch (e) {
-    console.error("Migration espace beneficiaire ECHOUEE :", e.message);
-  }
-})();
-
 /* ── La mesure d'audience, et son entretien ──
    Deux perimetres seulement : la page d'accueil publique et l'espace des
-   beneficiaires. Rien n'est mesure sur la plateforme interne.
+   beneficiaires. Les deux ont ete retires ; plus rien n'est donc mesure, mais
+   l'entretien continue d'effacer le detail des anciennes visites et la page
+   Audience garde l'historique. Rien n'est mesure sur la plateforme interne.
 
    L'entretien resume les journees finies puis oublie le detail des visites de
    plus de quatre-vingt-dix jours. Il tourne au demarrage et toutes les six

@@ -6,7 +6,7 @@
 # d'où le « syntaxe invalide » des outils d'analyse. Un fichier réel, posé
 # dans /public, est servi tel quel et passe avant cette redirection.
 #
-# Trois adresses publiques, et tout le reste fermé. Ce qui suit n'est pas une
+# Une seule adresse publique — les mentions légales — et tout le reste fermé. Ce qui suit n'est pas une
 # mesure de sécurité — un robot malveillant ne lit pas ce fichier, et la vraie
 # protection est au serveur — mais une indication aux moteurs : il n'y a rien
 # à indexer derrière une connexion, et chaque adresse de l'application renvoie
@@ -14,7 +14,11 @@
 
 User-agent: *
 
-# ── L'espace de travail, réservé à l'équipe et aux partenaires ──
+# ── L'espace de travail, réservé à l'équipe, aux partenaires et aux coachs ──
+# La racine et l'ancien espace des bénéficiaires ne sont pas bloqués ici :
+# ils renvoient vers la connexion et portent « noindex ». Les bloquer
+# empêcherait les moteurs de lire cette balise, et les anciennes adresses
+# resteraient dans leur index.
 Disallow: /login
 Disallow: /set-password
 Disallow: /dashboard
@@ -37,9 +41,9 @@ Disallow: /mbootay
 Disallow: /profil
 
 # ── Les adresses à usage unique ──
-# Un lien d'accès à l'espace bénéficiaire, un émargement, un formulaire
-# ouvert pour une séance : ces adresses portent un jeton, ne valent qu'une
-# fois, et n'ont aucun sens dans un index de moteur de recherche.
+# Un lien de création de mot de passe, un émargement, un formulaire ouvert
+# pour une séance : ces adresses portent un jeton, ne valent qu'une fois, et
+# n'ont aucun sens dans un index de moteur de recherche.
 Disallow: /*?jeton=
 Disallow: /checkin/
 Disallow: /f/
