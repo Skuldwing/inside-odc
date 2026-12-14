@@ -151,9 +151,9 @@ export default function TopNav({ onOpenSearch }) {
 
   const deconnecter = async () => {
     await logout();
-    /* Après déconnexion, retour à l'accueil public : il porte le bouton de
-       connexion. */
-    navigate("/", { replace: true });
+    /* Après déconnexion, retour à l'écran de connexion : il n'y a plus de
+       page d'accueil publique. */
+    navigate("/login", { replace: true });
   };
 
   const nom = user?.full_name || user?.email || LIBELLE_ROLE[safeRole];

@@ -12,9 +12,8 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  /* « noindex » : la connexion est réservée à l'équipe et aux partenaires,
-     elle n'a rien à faire dans un résultat de recherche. Les bénéficiaires,
-     eux, passent par /espace, qui est indexable. */
+  /* « noindex » : la connexion est réservée à l'équipe, aux partenaires et
+     aux coachs, elle n'a rien à faire dans un résultat de recherche. */
   useMeta(PAGES.prive);
 
   const { login, isAuthenticated, authReady } = useAuth();

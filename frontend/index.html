@@ -4,19 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
-    <!-- Le titre et la description de la page d'accueil. L'application les
+    <!-- Le titre et la description du document de départ. L'application les
          remplace à chaque changement de page (src/seo/meta.js) ; ce sont donc
          ces valeurs-ci que voient les robots qui n'exécutent pas de
-         JavaScript, et il faut qu'elles décrivent la racine du site.
+         JavaScript, et l'aperçu d'un lien partagé.
 
-         Le titre faisait dix caractères — « Inside ODC » — et la description
-         soixante-dix-huit. Trop court pour l'un comme pour l'autre : un
-         moteur de recherche dispose d'une ligne pour donner envie de cliquer,
-         et il ne la remplit pas à notre place. -->
-    <title>Inside ODC Sénégal — se former aux métiers du numérique</title>
+         Il n'y a plus de page d'accueil publique : la racine mène à l'écran de
+         connexion. Le titre dit donc ce qu'est le site — un outil de travail
+         réservé — et non plus ce qu'est le centre. -->
+    <title>Inside ODC Sénégal — plateforme de suivi des activités</title>
     <meta
       name="description"
-      content="Formation aux métiers du numérique, fabrication et accompagnement de projets dans un centre numérique au Sénégal : les quatre pôles et les publics accueillis."
+      content="Suivi des activités, des participants et des partenaires d'un centre numérique au Sénégal. Accès réservé à l'équipe, aux partenaires et aux coachs."
     />
 
     <!-- L'adresse de référence. L'hébergement sert le même document pour toute
@@ -36,10 +35,10 @@
     <meta property="og:site_name" content="Inside ODC Sénégal" />
     <meta property="og:locale" content="fr_SN" />
     <meta property="og:url" content="https://inside-odc.com/" />
-    <meta property="og:title" content="Inside ODC Sénégal — se former aux métiers du numérique" />
+    <meta property="og:title" content="Inside ODC Sénégal — plateforme de suivi des activités" />
     <meta
       property="og:description"
-      content="Formation aux métiers du numérique, fabrication et accompagnement de projets dans un centre numérique au Sénégal : les quatre pôles et les publics accueillis."
+      content="Suivi des activités, des participants et des partenaires d'un centre numérique au Sénégal. Accès réservé à l'équipe, aux partenaires et aux coachs."
     />
     <meta property="og:image" content="https://inside-odc.com/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -47,14 +46,17 @@
     <meta property="og:image:alt" content="Inside ODC Sénégal — apprendre, créer, entreprendre" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Inside ODC Sénégal — se former aux métiers du numérique" />
+    <meta name="twitter:title" content="Inside ODC Sénégal — plateforme de suivi des activités" />
     <meta
       name="twitter:description"
-      content="Formation aux métiers du numérique, fabrication et accompagnement de projets dans un centre numérique au Sénégal : les quatre pôles et les publics accueillis."
+      content="Suivi des activités, des participants et des partenaires d'un centre numérique au Sénégal. Accès réservé à l'équipe, aux partenaires et aux coachs."
     />
     <meta name="twitter:image" content="https://inside-odc.com/og.png" />
 
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <!-- « noindex » : sans page d'accueil publique, il n'y a rien à présenter
+         dans un moteur de recherche. Seules les mentions légales se déclarent
+         indexables, une fois la page rendue (src/seo/meta.js). -->
+    <meta name="robots" content="noindex, follow" />
     <meta name="author" content="Abdoul Mouhamed FALL" />
 
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -88,57 +90,6 @@
           /* stockage bloqué : on garde le thème clair par défaut */
         }
       })();
-    </script>
-
-    <!-- ===== DONNÉES STRUCTURÉES =====
-         Ce que le site est, dit dans la forme que les moteurs et les
-         assistants savent lire sans interpréter la page.
-
-         Ce qui est déclaré ici est volontairement modeste. Le site parle d'un
-         centre numérique mais n'est pas édité par ce centre : le pied de page
-         le dit — « site indépendant, édité par Abdoul Mouhamed FALL, il
-         n'émane d'aucune entreprise ». Se déclarer « EducationalOrganization »
-         reviendrait donc à se présenter comme le centre lui-même, ce qui est
-         faux, et ce que les moteurs sanctionnent quand ils s'en aperçoivent.
-
-         La déclaration « SoftwareApplication » qui décrivait l'outil de suivi
-         a été retirée en même temps que les sections qui en parlaient : la
-         page d'accueil s'adresse au public et ne présente plus la plateforme
-         interne, les données structurées doivent dire la même chose.
-
-         Restent un site et une page, avec leur éditeur. C'est vrai, et c'est
-         tout ce qui peut l'être.
-
-         « sameAs » — les profils officiels sur les réseaux sociaux — est
-         volontairement absent : aucune adresse de compte n'a été fournie, et
-         en inventer une pointerait vers un compte qui n'existe pas ou qui
-         appartient à quelqu'un d'autre. -->
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "WebSite",
-            "@id": "https://inside-odc.com/#site",
-            "url": "https://inside-odc.com/",
-            "name": "Inside ODC Sénégal",
-            "description": "Formation aux métiers du numérique, fabrication et accompagnement de projets dans un centre numérique au Sénégal.",
-            "inLanguage": "fr-SN",
-            "author": {
-              "@type": "Person",
-              "name": "Abdoul Mouhamed FALL"
-            }
-          },
-          {
-            "@type": "WebPage",
-            "@id": "https://inside-odc.com/#accueil",
-            "url": "https://inside-odc.com/",
-            "name": "Inside ODC Sénégal — se former aux métiers du numérique",
-            "isPartOf": { "@id": "https://inside-odc.com/#site" },
-            "inLanguage": "fr-SN"
-          }
-        ]
-      }
     </script>
   </head>
   <body>

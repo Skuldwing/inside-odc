@@ -10,9 +10,9 @@ import { IDENTITE } from "../config/identite";
  * donc « Inside ODC » — le même titre dans l'onglet, le même titre dans un
  * favori, le même titre dans un résultat de recherche.
  *
- * Trois pages seulement ont besoin d'être trouvées : l'accueil, l'espace des
- * bénéficiaires et les mentions légales. Tout le reste est un espace de
- * travail, et se déclare explicitement « à ne pas indexer » : le fichier
+ * Une seule page a besoin d'être trouvée : les mentions légales. Tout le
+ * reste est un espace de travail, réservé à l'équipe, aux partenaires et aux
+ * coachs, et se déclare explicitement « à ne pas indexer » : le fichier
  * robots.txt le dit déjà, mais un robot qui atteint l'adresse par un lien
  * n'est pas tenu de l'avoir lu, alors que la balise voyage avec la page.
  */
@@ -24,18 +24,6 @@ const SITE = IDENTITE.siteUrl.replace(/\/+$/, "");
    elle qui décide du clic. Entre cent et cent soixante caractères — en deçà
    les moteurs la jugent pauvre, au-delà ils la coupent. */
 export const PAGES = {
-  accueil: {
-    chemin: "/",
-    titre: "Inside ODC Sénégal — se former aux métiers du numérique",
-    description:
-      "Formation aux métiers du numérique, fabrication et accompagnement de projets dans un centre numérique au Sénégal : les quatre pôles et les publics accueillis.",
-  },
-  espace: {
-    chemin: "/espace",
-    titre: "Mon espace bénéficiaire — Inside ODC Sénégal",
-    description:
-      "Retrouvez les formations que vous avez suivies au centre et téléchargez vos attestations de participation. Sans mot de passe : un lien d'accès est envoyé à votre adresse électronique.",
-  },
   mentions: {
     chemin: "/mentions-legales",
     titre: "Mentions légales — Inside ODC Sénégal",

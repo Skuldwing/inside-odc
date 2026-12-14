@@ -2,7 +2,6 @@ import { Suspense, lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./layout/Layout";
 import Login from "./Login";
-import Landing from "./pages/Landing";
 import SetPassword from "./pages/SetPassword";
 import PageLoader from "./components/PageLoader";
 
@@ -21,7 +20,6 @@ const ModelesAttestation = lazy(() => import("./pages/ModelesAttestation"));
 const Partenaires = lazy(() => import("./pages/Partenaires"));
 const Budget = lazy(() => import("./pages/Budget"));
 const Audience = lazy(() => import("./pages/Audience"));
-const Espace = lazy(() => import("./pages/Espace"));
 const PartenaireDetail = lazy(() => import("./pages/PartenaireDetail"));
 const Utilisateurs = lazy(() => import("./pages/Utilisateurs"));
 const Formulaires = lazy(() => import("./pages/Formulaires"));
@@ -48,14 +46,14 @@ const GOTO27 = lazy(() => import("./pages/GOTO27"));
 const ActivityDetail = lazy(() => import("./pages/ActivityDetail"));
 const ParticipantProfile = lazy(() => import("./pages/ParticipantProfile"));
 
-/* Adresse inconnue : une personne connectee revient a son tableau de bord,
-   un visiteur a la page d'accueil. Renvoyer tout le monde vers la vitrine
-   afficherait la page de presentation du centre a quelqu'un qui est deja
-   dedans. */
-function Ailleurs() {
+/* La racine et les adresses inconnues : une personne connectee arrive sur
+   son tableau de bord, un visiteur sur l'ecran de connexion. Il n'y a plus de
+   page d'accueil publique ni d'espace beneficiaire : la plateforme est un
+   outil de travail, reserve a l'equipe, aux partenaires et aux coachs. */
+function Aiguillage() {
   const { isAuthenticated, authReady } = useAuth();
   if (!authReady) return <PageLoader />;
-  return <Navigate to={isAuthenticated ? "/dashboard" : "/"} replace />;
+  return <Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />;
 }
 
 /* GOTO27 : admins d'office, partenaires et coachs selon le choix fait sur leur fiche
@@ -75,16 +73,6 @@ export default function App() {
       {/* ===== PUBLIC ===== */}
       <Route path="/login" element={<Login />} />
       <Route path="/set-password" element={<SetPassword />} />
-      {/* Espace beneficiaire : public, sans mot de passe. C'est ici que mene
-          desormais le bouton de la page d'accueil. */}
-      <Route
-        path="/espace"
-        element={
-          <Suspense fallback={<PageLoader />}>
-            <Espace />
-          </Suspense>
-        }
-      />
       <Route
         path="/f/:slug"
         element={
@@ -151,8 +139,9 @@ export default function App() {
         }
       />
 
-      {/* La racine est publique : c'est la page d'accueil du domaine. */}
-      <Route path="/" element={<Landing />} />
+      {/* La racine n'affiche rien par elle-meme : elle aiguille vers la
+          connexion ou le tableau de bord. */}
+      <Route path="/" element={<Aiguillage />} />
 
       {/* Publique, et volontairement atteignable sans compte : c'est la page
           qui permet a un tiers — un destinataire, un service de conformite —
@@ -167,10 +156,9 @@ export default function App() {
       />
 
       {/* ===== PROTECTED APP =====
-          Route sans chemin propre : si on lui laissait « / », elle entrerait en
-          concurrence avec la page d'accueil publique — et c'est elle qui
-          gagnait, renvoyant tout visiteur non connecte vers /login. Ses enfants
-          portent des chemins relatifs, qui se resolvent donc a la racine. */}
+          Route sans chemin propre : « / » est tenu par l'aiguillage ci-dessus.
+          Ses enfants portent des chemins relatifs, qui se resolvent donc a la
+          racine. */}
       <Route
         element={
           <PrivateRoute>
@@ -440,10 +428,9 @@ export default function App() {
 
       </Route>
 
-      {/* Cette route doit rester au premier niveau : placee dans le bloc
-          protege, son motif « * » captait aussi la racine et renvoyait les
-          visiteurs vers /login au lieu de la page d'accueil. */}
-      <Route path="*" element={<Ailleurs />} />
+      {/* Adresse inconnue — dont l'ancien espace des beneficiaires (/espace) :
+          meme aiguillage que la racine. */}
+      <Route path="*" element={<Aiguillage />} />
     </Routes>
   );
 }
