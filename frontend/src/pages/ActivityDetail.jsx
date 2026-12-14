@@ -51,6 +51,7 @@ import RevueDoublons, {
 } from "../components/import/RevueDoublons";
 import StatutValidation from "../components/StatutValidation";
 import FeuillesPresence from "../components/FeuillesPresence";
+import { qrAutorise } from "../components/PartageEmargement";
 
 /* Une photo trop grande est redessinée à 1920 px au plus, en JPEG : quelques
    centaines de Ko au lieu de plusieurs Mo, et sous la limite du serveur.
@@ -1189,6 +1190,7 @@ export default function ActivityDetail() {
   /* Ouverte par le partenaire d'un coach : il consulte ce que son coach a
      réalisé, sans pouvoir y toucher — comme un lecteur. */
   const enLecture = isViewer || Boolean(activity?.lecture_seule);
+  const qrPermis = qrAutorise(role, activity);
 
   const statusColors = {
     planned: "bg-slate-100 border-slate-200 text-slate-600",
@@ -1216,14 +1218,18 @@ export default function ActivityDetail() {
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setQrModalOpen(true)}
-            className="btn-secondary text-xs flex items-center gap-1.5 py-1.5 px-3"
-            title="Afficher le QR code et le lien d'émargement"
-          >
-            <QrCode className="w-4 h-4 text-orange-500" />
-            <span>QR Code & Lien</span>
-          </button>
+          {/* QR code et lien : l'administrateur pour toute activité, le
+              partenaire et le coach pour une activité en ligne seulement. */}
+          {qrPermis && (
+            <button
+              onClick={() => setQrModalOpen(true)}
+              className="btn-secondary text-xs flex items-center gap-1.5 py-1.5 px-3"
+              title="Afficher le QR code et le lien d'émargement"
+            >
+              <QrCode className="w-4 h-4 text-orange-500" />
+              <span>QR Code & Lien</span>
+            </button>
+          )}
           <button
             onClick={handleExportPresenceExcel}
             className="btn-secondary text-xs flex items-center gap-1.5 py-1.5 px-3 text-emerald-700 hover:text-emerald-800"
@@ -1243,7 +1249,9 @@ export default function ActivityDetail() {
               <span>Renommer</span>
             </button>
           )}
-          {!enLecture && (
+          {/* L'envoi des attestations : l'administrateur seul (le serveur
+              le refuse à tout autre compte). */}
+          {isAdmin && (
             <button
               onClick={handleSendAttestations}
               disabled={sendingAttestations || stats.avec_email === 0}
@@ -1487,6 +1495,7 @@ export default function ActivityDetail() {
               <Plus className="w-4 h-4" />
               <span>Inscrire un participant</span>
             </button>
+            {qrPermis && (
             <button
               onClick={toggleEmargement}
               className={`btn-ghost border text-xs flex items-center justify-center gap-2 ${
@@ -1495,6 +1504,7 @@ export default function ActivityDetail() {
             >
               {formInfo.emargement_actif ? "Fermer l'émargement" : "Ouvrir l'émargement"}
             </button>
+            )}
           </div>
           )}
         </div>
@@ -1584,9 +1594,11 @@ export default function ActivityDetail() {
               <span className={`w-2 h-2 rounded-full ${formInfo.is_open ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
               {formInfo.is_open ? "Formulaire Ouvert" : "Formulaire Fermé"}
             </span>
-            <p className="text-[11px] text-slate-600 mt-0.5 truncate" title={checkinFullUrl}>
-              /checkin/{activity.id}
-            </p>
+            {qrPermis && (
+              <p className="text-[11px] text-slate-600 mt-0.5 truncate" title={checkinFullUrl}>
+                /checkin/{activity.id}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -2005,6 +2017,11 @@ export default function ActivityDetail() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Column 1 & 2: Form Info and Fields */}
           <div className="lg:col-span-2 space-y-6">
+            {/* Le lien public : réservé aux activités où le QR code l'est
+                (qrAutorise). Pour un partenaire en présentiel, la liste se fait
+                sur la feuille signée. */}
+            {qrPermis ? (
+            <>
             {/* Live Checkin Form Status Box */}
             <div className="card p-5 space-y-4 border-l-4 border-l-orange-500">
               <div className="flex items-center justify-between">
@@ -2046,6 +2063,17 @@ export default function ActivityDetail() {
                 </a>
               </div>
             </div>
+            </>
+            ) : (
+              <div className="card p-5 space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Liste de présence</h3>
+                <p className="text-sm text-slate-600">
+                  Le QR code et le lien d&apos;émargement sont réservés aux formations en ligne. Pour une activité en
+                  présentiel, importez la liste de présence (Excel) ou inscrivez les participants, et joignez la feuille
+                  signée dans « Informations &amp; Documents ».
+                </p>
+              </div>
+            )}
 
             {/* Standard Form Schema Inspection */}
             <div className="card p-5 space-y-4">
@@ -2137,6 +2165,8 @@ export default function ActivityDetail() {
 
           {/* Column 3: QR Code & Custom Dynamic Form Link */}
           <div className="space-y-6">
+            {qrPermis && (
+            <>
             {/* QR Card */}
             <div className="card p-5 text-center space-y-4">
               <h3 className="font-bold text-slate-900 text-sm">QR Code d&apos;émargement</h3>
@@ -2175,6 +2205,8 @@ export default function ActivityDetail() {
                 </button>
               </div>
             </div>
+            </>
+            )}
 
             {/* Link Custom Form from Forms Module */}
             {role === "admin" && (

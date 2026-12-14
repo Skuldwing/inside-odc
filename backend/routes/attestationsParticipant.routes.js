@@ -1,6 +1,8 @@
 const express = require("express");
 const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
+/* L'envoi des attestations est réservé aux administrateurs. */
+const requireAdmin = require("../middleware/role.middleware");
 const { logAudit } = require("../services/audit");
 const { sendEmail, fournisseurRetenu } = require("../services/mail");
 const { trierAdresses } = require("../services/adressesValides");
@@ -225,7 +227,9 @@ router.get("/", authMiddleware, async (req, res) => {
  * s'ajoute et elle revient dans la liste : une case cochee ne doit pas faire
  * disparaitre pour toujours quelqu'un qui a droit a un nouveau document.
  */
-router.post("/terminer", authMiddleware, async (req, res) => {
+/* Marquer une personne comme servie fait partie de l'envoi des
+   attestations : administrateurs seulement, comme l'envoi. */
+router.post("/terminer", authMiddleware, requireAdmin, async (req, res) => {
   const client = await pool.connect();
   let ouverte = false;
   try {
@@ -319,9 +323,8 @@ router.post("/terminer", authMiddleware, async (req, res) => {
    Un seul message, autant de pieces jointes que de modules choisis. Recevoir
    quatre messages coup sur coup ressemble a du publipostage et finit dans les
    indesirables ; un message avec quatre documents ressemble a ce que c'est. */
-router.post("/envoyer", authMiddleware, async (req, res) => {
+router.post("/envoyer", authMiddleware, requireAdmin, async (req, res) => {
   try {
-    if (req.user.role === "viewer") return res.status(403).json({ error: "Accès refusé" });
 
     const email = String(req.body?.email || "").trim().toLowerCase();
     const demandes = Array.isArray(req.body?.modules) ? req.body.modules : [];
