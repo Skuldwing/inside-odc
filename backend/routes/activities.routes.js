@@ -1428,7 +1428,9 @@ router.delete("/:id/participants/:participantId", authMiddleware, requireWriteAc
 });
 
 /* ===== SEND ATTESTATIONS ===== */
-router.post("/:id/send-attestations", authMiddleware, requireWriteAccess, async (req, res) => {
+/* L'envoi des attestations est réservé aux administrateurs : un partenaire
+   ou un coach ne les envoie pas lui-même, même pour ses propres activités. */
+router.post("/:id/send-attestations", authMiddleware, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
 

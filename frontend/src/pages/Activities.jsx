@@ -35,7 +35,7 @@ import {
   RefreshCw,
   Paperclip,
 } from "lucide-react";
-import PartageEmargement from "../components/PartageEmargement";
+import PartageEmargement, { qrAutorise } from "../components/PartageEmargement";
 import {
   format,
   startOfMonth,
@@ -1684,7 +1684,7 @@ export default function Activities({
                   onReject={isAdmin && activity.needs_attention && activity.reliability_status !== "rejetee" ? () => handleRejectSignaled(activity) : null}
                   onEdit={() => openEdit(activity)}
                   onDelete={peutSupprimer(activity) ? () => handleDelete(activity.id) : null}
-                  onQrCode={!isViewer ? () => setQrActivity(activity) : null}
+                  onQrCode={!isViewer && qrAutorise(role, activity) ? () => setQrActivity(activity) : null}
                 />
               ))}
             </div>
@@ -2702,6 +2702,7 @@ export default function Activities({
 }
 
 function ImportResultSummary({ result }) {
+  const { role } = useAuth();
   const imported = result.participants_importes ?? 0;
   const total = result.total_lignes ?? 0;
   const ignored = result.lignes_ignorees_nom_prenom_manquants ?? 0;
@@ -2722,9 +2723,13 @@ function ImportResultSummary({ result }) {
             celle d'une formation en ligne. */}
         <PartageEmargement activity={result.activity} />
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-700 text-sm">
-          Aucune liste de présences importée. Les participants peuvent
-          s&apos;inscrire avec le QR code ou le lien ci-dessus, ou vous pourrez
-          importer la liste plus tard via le bouton &laquo;&nbsp;Modifier&nbsp;&raquo;.
+          {qrAutorise(role, result.activity)
+            ? <>Aucune liste de présences importée. Les participants peuvent
+              s&apos;inscrire avec le QR code ou le lien ci-dessus, ou vous pourrez
+              importer la liste plus tard via le bouton &laquo;&nbsp;Modifier&nbsp;&raquo;.</>
+            : <>Aucune liste de présences importée. Importez-la plus tard via le
+              bouton &laquo;&nbsp;Modifier&nbsp;&raquo;, et joignez la feuille signée sur la fiche de
+              l&apos;activité.</>}
         </div>
       </div>
     );
@@ -4843,7 +4848,7 @@ function ActivityCard({
                 Voir plus
               </button>
             )}
-            {showQrCode && emargementOuvert && (
+            {showQrCode && emargementOuvert && qrAutorise(isAdminCarte ? "admin" : "", activity) && (
               <button
                 className="icon-btn"
                 onClick={onQrCode}

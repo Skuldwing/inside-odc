@@ -2,6 +2,19 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Download, ExternalLink, Loader2, QrCode, Video } from "lucide-react";
 import api from "../api";
+import { useAuth } from "../auth/useAuth";
+
+/**
+ * Qui peut sortir le QR code et le lien d'émargement d'une activité.
+ *
+ * L'administrateur : toujours. Le partenaire et le coach : pour une activité
+ * en ligne seulement — c'est là qu'il n'y a pas d'autre liste de présence
+ * possible. En présentiel, la liste se fait sur la feuille signée et
+ * s'importe.
+ */
+export function qrAutorise(role, activity) {
+  return role === "admin" || activity?.mode === "ligne";
+}
 
 /**
  * Le QR code et le lien de la liste de présence, à partager tout de suite.
@@ -61,7 +74,9 @@ export function telechargerAfficheQr({ dataUrl, titre, date, id }) {
 }
 
 export default function PartageEmargement({ activity }) {
-  const id = activity?.id;
+  const { role } = useAuth();
+  const autorise = qrAutorise(role, activity);
+  const id = autorise ? activity?.id : null;
   const lien = id ? `${window.location.origin}/checkin/${id}` : "";
   const enLigne = activity?.mode === "ligne";
   const [etat, setEtat] = useState({ chargement: true, ouvert: false, actif: true });
