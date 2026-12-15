@@ -42,7 +42,7 @@ function dateLisible(valeur) {
 }
 
 /* Une affiche à imprimer ou à projeter : le QR code, le titre, la date. */
-export function telechargerAfficheQr({ dataUrl, titre, date, id }) {
+export function telechargerAfficheQr({ dataUrl, titre, date, id, nomFichier }) {
   const qr = 400;
   const marge = 24;
   const texte = 72;
@@ -67,7 +67,7 @@ export function telechargerAfficheQr({ dataUrl, titre, date, id }) {
     }
     const a = document.createElement("a");
     a.href = toile.toDataURL("image/png");
-    a.download = `emargement-qr-${id}.png`;
+    a.download = nomFichier || `emargement-qr-${id}.png`;
     a.click();
   };
   img.src = dataUrl;

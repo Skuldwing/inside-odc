@@ -121,6 +121,10 @@ const voteRateLimiter = rateLimit({
 app.use((req, res, next) => {
   if (req.path.startsWith("/vote")) return voteRateLimiter(req, res, next);
   if (req.path === "/audience/signal") return next();
+  /* La signature du droit à l'image se fait sur place, toute une salle
+     derrière la même adresse Wi-Fi : son routeur porte son propre plafond,
+     plus large. */
+  if (req.path.startsWith("/droit-image/public")) return next();
   return globalRateLimiter(req, res, next);
 });
 
@@ -212,6 +216,8 @@ app.use("/social-kpis", socialKpisRoutes);
 app.use("/social-dashboard", socialDashboardRoutes);
 app.use("/social-dashboard", socialReportRoutes);
 app.use("/forms", formsRoutes);
+/* Droit à l'image : la page publique (signature) et la gestion. */
+app.use("/droit-image", require("./routes/droitImage.routes"));
 app.use("/checkin", checkinRoutes);
 app.use("/vote", voteRoutes);
 app.use("/email-templates", emailTemplatesRoutes);
@@ -1036,6 +1042,16 @@ pool.query(`
     console.log("Migration OK: feuilles de présence");
   } catch (e) {
     console.error("Migration feuilles de présence ECHOUEE :", e.message);
+  }
+})();
+
+/* ── Droit à l'image : autorisations signées en ligne ── */
+(async () => {
+  try {
+    await require("./migrations/droitImage").droitImagePret();
+    console.log("Migration OK: droit à l'image");
+  } catch (e) {
+    console.error("Migration droit à l'image ECHOUEE :", e.message);
   }
 })();
 
