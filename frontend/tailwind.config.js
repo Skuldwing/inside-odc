@@ -21,6 +21,11 @@ const odc = {
 };
 
 export default {
+  /* Le mode sombre suit le thème choisi dans l'application (attribut
+     data-theme posé sur <html>), et non le réglage de l'ordinateur : sans
+     cela, les classes « dark: » s'allumaient sur un écran resté clair dès
+     que le système était en sombre. */
+  darkMode: ["selector", '[data-theme="dark"]'],
   content: [
     "./index.html",
     "./src/**/*.{js,jsx}"
