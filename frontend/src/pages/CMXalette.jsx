@@ -33,6 +33,7 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -192,6 +193,9 @@ const formatFileSize = (size) => {
   const bytes = Number(size) || 0;
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 };
+const archiveApiError = (error, fallback) => error?.response?.data?.error === "Route introuvable"
+  ? "Les routes de l’archive ne sont pas encore disponibles sur le serveur. Redéployez le backend pour activer les dossiers d’événements."
+  : error?.response?.data?.error || fallback;
 
 export default function CMXalette() {
   const [saved, setSaved] = useState(readSaved);
@@ -233,6 +237,10 @@ export default function CMXalette() {
   const [archiveTitle, setArchiveTitle] = useState("");
   const [archiveBody, setArchiveBody] = useState("");
   const [archiveFile, setArchiveFile] = useState(null);
+  const [archiveSearch, setArchiveSearch] = useState("");
+  const [archiveYear, setArchiveYear] = useState("all");
+  const [archiveFolderModalOpen, setArchiveFolderModalOpen] = useState(false);
+  const [archiveFolderDraft, setArchiveFolderDraft] = useState({ name: "", event_date: "" });
   const [presentationsLoading, setPresentationsLoading] = useState(true);
   const [presentationsError, setPresentationsError] = useState("");
   const [presentationModalOpen, setPresentationModalOpen] = useState(false);
@@ -268,7 +276,7 @@ export default function CMXalette() {
   useEffect(() => {
     let active = true;
     api.get("/xalette/archive/folders").then(({ data }) => { if (active) setArchiveFolders(data || []); })
-      .catch((error) => { if (active) setArchiveError(error?.response?.data?.error || "Impossible de charger les dossiers."); });
+      .catch((error) => { if (active) setArchiveError(archiveApiError(error, "Impossible de charger les dossiers.")); });
     return () => { active = false; };
   }, []);
 
@@ -278,7 +286,7 @@ export default function CMXalette() {
     setArchiveLoading(true);
     api.get(`/xalette/archive/folders/${archiveFolderId}/items`)
       .then(({ data }) => { if (active) setArchiveItems(data || []); })
-      .catch((error) => { if (active) setArchiveError(error?.response?.data?.error || "Impossible de charger ce dossier."); })
+      .catch((error) => { if (active) setArchiveError(archiveApiError(error, "Impossible de charger ce dossier.")); })
       .finally(() => { if (active) setArchiveLoading(false); });
     return () => { active = false; };
   }, [archiveFolderId]);
@@ -304,6 +312,12 @@ export default function CMXalette() {
     () => [...saved.posts].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
     [saved.posts],
   );
+  const archiveYears = [...new Set(archiveFolders.map((folder) => folder.event_date?.slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const visibleArchiveFolders = archiveFolders.filter((folder) => {
+    const matchesSearch = folder.name.toLocaleLowerCase("fr").includes(archiveSearch.trim().toLocaleLowerCase("fr"));
+    const matchesYear = archiveYear === "all" || folder.event_date?.slice(0, 4) === archiveYear;
+    return matchesSearch && matchesYear;
+  });
   const selectedDemoNetwork = DEMO_NETWORK_STATS.find((item) => item.name === demoNetworkName) || DEMO_NETWORK_STATS[0];
   const selectedDemoMetric = DEMO_METRICS.find((item) => item.key === demoMetricKey) || DEMO_METRICS[0];
   const demoChartData = DEMO_MONTHS.map((month, index) => ({
@@ -502,15 +516,17 @@ export default function CMXalette() {
     }
   };
 
-  const createArchiveFolder = async () => {
-    const name = window.prompt("Nom de l’événement ou du dossier");
-    if (!name?.trim()) return;
+  const createArchiveFolder = async (event) => {
+    event.preventDefault();
+    const { name, event_date } = archiveFolderDraft;
+    if (!name.trim() || !event_date) return;
     setArchiveError("");
     try {
-      const { data } = await api.post("/xalette/archive/folders", { name: name.trim(), emoji: "📁", color: "pink", event_date: new Date().toISOString().slice(0, 10) });
+      const { data } = await api.post("/xalette/archive/folders", { name: name.trim(), emoji: "📁", color: "pink", event_date });
       setArchiveFolders((current) => [data, ...current]);
       setArchiveFolderId(data.id);
-    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible de créer le dossier."); }
+      setArchiveFolderDraft({ name: "", event_date: "" }); setArchiveFolderModalOpen(false);
+    } catch (error) { setArchiveError(archiveApiError(error, "Impossible de créer le dossier.")); }
   };
 
   const renameArchiveFolder = async (folder) => {
@@ -519,7 +535,7 @@ export default function CMXalette() {
     try {
       const { data } = await api.patch(`/xalette/archive/folders/${folder.id}`, { ...folder, name: name.trim() });
       setArchiveFolders((current) => current.map((item) => item.id === folder.id ? { ...item, ...data } : item));
-    } catch (error) { setArchiveError(error?.response?.data?.error || "La modification a échoué."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "La modification a échoué.")); }
   };
 
   const deleteArchiveFolder = async (folder) => {
@@ -528,7 +544,7 @@ export default function CMXalette() {
       await api.delete(`/xalette/archive/folders/${folder.id}`);
       setArchiveFolders((current) => current.filter((item) => item.id !== folder.id));
       if (archiveFolderId === folder.id) setArchiveFolderId(null);
-    } catch (error) { setArchiveError(error?.response?.data?.error || "La suppression a échoué."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "La suppression a échoué.")); }
   };
 
   const saveArchiveText = async (event) => {
@@ -538,7 +554,7 @@ export default function CMXalette() {
       const { data } = await api.post(`/xalette/archive/folders/${archiveFolderId}/items/text`, { title: archiveTitle.trim(), body: archiveBody.trim() });
       setArchiveItems((current) => [data, ...current]); setArchiveFolders((current) => current.map((f) => f.id === archiveFolderId ? { ...f, item_count: Number(f.item_count || 0) + 1 } : f));
       setArchiveTitle(""); setArchiveBody(""); setArchiveError("");
-    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible d’enregistrer le texte."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "Impossible d’enregistrer le texte.")); }
   };
 
   const uploadArchiveFile = async (event) => {
@@ -549,7 +565,7 @@ export default function CMXalette() {
       const { data } = await api.post(`/xalette/archive/folders/${archiveFolderId}/items/file`, formData, { headers: { "Content-Type": "multipart/form-data" } });
       setArchiveItems((current) => [data, ...current]); setArchiveFolders((current) => current.map((f) => f.id === archiveFolderId ? { ...f, item_count: Number(f.item_count || 0) + 1 } : f));
       setArchiveFile(null); event.target.reset(); setArchiveError("");
-    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible d’ajouter ce fichier."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "Impossible d’ajouter ce fichier.")); }
   };
 
   const editArchiveItem = async (item) => {
@@ -560,7 +576,7 @@ export default function CMXalette() {
     try {
       const { data } = await api.patch(`/xalette/archive/items/${item.id}`, { title: title.trim(), body });
       setArchiveItems((current) => current.map((entry) => entry.id === item.id ? data : entry));
-    } catch (error) { setArchiveError(error?.response?.data?.error || "La modification a échoué."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "La modification a échoué.")); }
   };
 
   const deleteArchiveItem = async (item) => {
@@ -568,12 +584,12 @@ export default function CMXalette() {
     try {
       await api.delete(`/xalette/archive/items/${item.id}`); setArchiveItems((current) => current.filter((entry) => entry.id !== item.id));
       setArchiveFolders((current) => current.map((f) => f.id === item.folder_id ? { ...f, item_count: Math.max(0, Number(f.item_count || 0) - 1) } : f));
-    } catch (error) { setArchiveError(error?.response?.data?.error || "La suppression a échoué."); }
+    } catch (error) { setArchiveError(archiveApiError(error, "La suppression a échoué.")); }
   };
 
   const downloadArchiveItem = async (item) => {
     try { const { data } = await api.get(`/xalette/archive/items/${item.id}/download`, { responseType: "blob" }); const url = URL.createObjectURL(data); const link = document.createElement("a"); link.href = url; link.download = item.filename || item.title; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-    catch (error) { setArchiveError(error?.response?.data?.error || "Le téléchargement a échoué."); }
+    catch (error) { setArchiveError(archiveApiError(error, "Le téléchargement a échoué.")); }
   };
 
   const openNewPost = (date = weekDate) => {
@@ -608,7 +624,12 @@ export default function CMXalette() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-gradient-to-br from-pink-50 via-white to-orange-50 p-2 sm:p-4 lg:p-6">
-      <main aria-label="XALLETTE SPACE" className="mx-auto w-full max-w-none space-y-5 pb-8">
+      <main aria-label="XALLETTE SPACE" className="mx-auto flex w-full max-w-none flex-col gap-4 pb-8 lg:flex-row">
+      <nav className="flex w-full shrink-0 flex-col gap-1 rounded-2xl border border-pink-100 bg-white/95 p-2 shadow-sm lg:sticky lg:top-4 lg:h-fit lg:w-64 lg:gap-2 lg:p-3" aria-label="Navigation du centre Xalette">
+        <p className="hidden px-3 pb-2 pt-1 text-xs font-extrabold uppercase tracking-[0.16em] text-pink-600 lg:block">Mon espace CM</p>
+        {[{ key: "home", emoji: "🏠", title: "Accueil" }, { key: "networks", emoji: "📱", title: "Mes réseaux" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial" }, { key: "tasks", emoji: "✅", title: "Pipeline" }, { key: "ideas", emoji: "💡", title: "Idées de contenu" }, { key: "dashboard", emoji: "📊", title: "Rapports" }, { key: "archives", emoji: "🗂️", title: "Archives événements" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} aria-current={activeSection === item.key ? "page" : undefined} className={`flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-extrabold transition lg:py-3 ${activeSection === item.key ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md" : "text-fuchsia-950 hover:bg-pink-50"}`}><span className="shrink-0 text-lg">{item.emoji}</span><span className="min-w-0 truncate">{item.title}</span></button>)}
+      </nav>
+      <div className="min-w-0 flex-1 space-y-5">
       <header className="relative overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-pink-200 via-purple-100 to-orange-100 p-4 shadow-lg shadow-pink-200/40 sm:p-6 lg:p-7">
         <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="max-w-2xl">
@@ -631,10 +652,6 @@ export default function CMXalette() {
         <div className="flex items-center gap-3"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-2xl shadow-sm">🗓️</span><div><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-rose-600">Cette semaine ✨</p><p className="text-lg font-black text-fuchsia-950 sm:text-xl">{format(weekStart, "d MMMM", { locale: fr })} – {format(weekEnd, "d MMMM yyyy", { locale: fr })}</p></div></div>
         <p className="text-sm font-semibold text-rose-800">Mon planning, mes idées et mes publications au même endroit 💌</p>
       </section>
-
-      <nav className="grid grid-cols-2 gap-2 rounded-2xl border border-pink-100 bg-white/90 p-2 shadow-sm sm:grid-cols-3 xl:flex xl:flex-wrap" aria-label="Navigation du centre Xalette">
-        {[{ key: "home", emoji: "🏠", title: "Accueil" }, { key: "networks", emoji: "📱", title: "Mes réseaux" }, { key: "calendar", emoji: "🗓️", title: "Calendrier éditorial" }, { key: "tasks", emoji: "✅", title: "Pipeline" }, { key: "ideas", emoji: "💡", title: "Idées de contenu" }, { key: "dashboard", emoji: "📊", title: "Rapports" }, { key: "archives", emoji: "🗂️", title: "Archives événements" }].map((item) => <button key={item.key} type="button" onClick={() => setActiveSection(item.key)} className={`flex min-w-0 items-center gap-1.5 rounded-xl px-2 py-3 text-left text-xs font-extrabold transition hover:-translate-y-0.5 hover:shadow-md sm:gap-2 sm:px-3 sm:text-sm xl:min-w-max xl:px-4 ${activeSection === item.key ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md" : "bg-pink-50 text-fuchsia-950 hover:bg-pink-100"}`}><span className="shrink-0 text-lg sm:text-xl">{item.emoji}</span><span className="min-w-0 break-words">{item.title}</span></button>)}
-      </nav>
 
       {activeSection === "home" ? (
         <section className="space-y-5" aria-label="Tableau de bord de la community manager">
@@ -668,17 +685,21 @@ export default function CMXalette() {
         <section className="space-y-5 rounded-[2rem] border border-pink-100 bg-gradient-to-br from-rose-50 via-pink-50 to-violet-50 p-4 shadow-sm sm:p-7" aria-label="Archives des événements">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-pink-700">🗂️ Mémoire de l’équipe</p><h2 className="mt-1 text-3xl font-black text-fuchsia-950">Archive des événements</h2><p className="mt-1 max-w-2xl text-sm text-fuchsia-900/75">Crée un dossier par événement et rassemble photos, vidéos, documents et notes au même endroit.</p></div>
-            <button type="button" onClick={createArchiveFolder} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-pink-200 transition hover:-translate-y-0.5"><Plus className="h-4 w-4"/>Ajouter un dossier</button>
+            <button type="button" onClick={() => { setArchiveFolderDraft({ name: "", event_date: "" }); setArchiveFolderModalOpen(true); }} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-pink-200 transition hover:-translate-y-0.5"><Plus className="h-4 w-4"/>Ajouter un dossier</button>
           </div>
           {archiveError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{archiveError}</p>}
           {!archiveFolderId ? <>
-            {archiveFolders.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{archiveFolders.map((folder, index) => {
+            <div className="grid gap-3 rounded-2xl border border-pink-100 bg-white/80 p-3 sm:grid-cols-[minmax(0,1fr)_190px] sm:p-4">
+              <label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pink-400"/><input type="search" value={archiveSearch} onChange={(event) => setArchiveSearch(event.target.value)} placeholder="Rechercher un événement…" aria-label="Rechercher un dossier d’archive" className="w-full rounded-xl border border-pink-200 bg-white py-3 pl-10 pr-3 text-sm text-fuchsia-950 outline-none transition placeholder:text-slate-400 focus:border-pink-400 focus:ring-2 focus:ring-pink-100"/></label>
+              <label className="flex items-center gap-2 text-sm font-bold text-fuchsia-900"><span>Année</span><select value={archiveYear} onChange={(event) => setArchiveYear(event.target.value)} aria-label="Filtrer les dossiers par année" className="min-w-0 flex-1 rounded-xl border border-pink-200 bg-white px-3 py-3 text-sm font-semibold outline-none focus:border-pink-400"><option value="all">Toutes</option>{archiveYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+            </div>
+            {visibleArchiveFolders.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{visibleArchiveFolders.map((folder, index) => {
               const palettes = ["bg-pink-200", "bg-violet-200", "bg-amber-200", "bg-sky-200", "bg-emerald-200"];
               return <article key={folder.id} className="group overflow-hidden rounded-[2rem] border-2 border-white bg-white shadow-md shadow-pink-100 transition hover:-translate-y-1 hover:shadow-xl">
                 <button type="button" onClick={() => setArchiveFolderId(folder.id)} className={`flex h-36 w-full items-center justify-center ${palettes[index % palettes.length]} text-6xl transition group-hover:brightness-105`} aria-label={`Ouvrir ${folder.name}`}>{folder.emoji || "📁"}</button>
                 <div className="p-5"><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => setArchiveFolderId(folder.id)} className="text-left text-lg font-extrabold text-fuchsia-950 hover:text-pink-700">{folder.name}</button><div className="flex gap-1"><button type="button" onClick={() => renameArchiveFolder(folder)} aria-label={`Renommer ${folder.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-pink-50 hover:text-pink-700"><Pencil className="h-4 w-4"/></button><button type="button" onClick={() => deleteArchiveFolder(folder)} aria-label={`Supprimer ${folder.name}`} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4"/></button></div></div><p className="mt-1 text-sm text-fuchsia-800">{folder.event_date ? format(new Date(`${folder.event_date.slice(0,10)}T12:00:00`), "d MMMM yyyy", { locale: fr }) : "Date à renseigner"}</p><p className="mt-1 text-sm text-fuchsia-800/75">{folder.item_count || 0} éléments · Ouvrir le dossier →</p></div>
               </article>;
-            })}</div> : <div className="rounded-3xl border-2 border-dashed border-pink-200 bg-white/70 p-10 text-center"><span className="text-5xl">📂</span><h3 className="mt-3 text-lg font-extrabold text-fuchsia-950">Tes événements auront leur dossier ici</h3><p className="mt-1 text-sm text-fuchsia-800">Ajoute le premier dossier, puis dépose les souvenirs et documents de l’équipe.</p></div>}
+            })}</div> : <div className="rounded-3xl border-2 border-dashed border-pink-200 bg-white/70 p-10 text-center"><span className="text-5xl">📂</span><h3 className="mt-3 text-lg font-extrabold text-fuchsia-950">{archiveFolders.length ? "Aucun événement trouvé" : "Tes événements auront leur dossier ici"}</h3><p className="mt-1 text-sm text-fuchsia-800">{archiveFolders.length ? "Essaie un autre nom ou une autre année." : "Ajoute le premier dossier, puis dépose les souvenirs et documents de l’équipe."}</p></div>}
           </> : (() => {
             const folder = archiveFolders.find((item) => item.id === archiveFolderId);
             return <div className="space-y-4 rounded-3xl border border-pink-100 bg-white/90 p-4 sm:p-6">
@@ -690,6 +711,7 @@ export default function CMXalette() {
               {archiveLoading ? <p className="py-8 text-center text-sm text-slate-500">Chargement du dossier…</p> : archiveItems.length ? <div className="grid gap-3 md:grid-cols-2">{archiveItems.map((item) => <article key={item.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><span className="text-xs font-extrabold uppercase tracking-wider text-pink-600">{item.kind === "text" ? "✍️ Texte" : item.mime_type?.startsWith("video/") ? "🎥 Vidéo" : item.mime_type?.startsWith("image/") ? "🖼️ Photo" : "📄 Document"}</span><h4 className="mt-1 break-words font-extrabold text-fuchsia-950">{item.title}</h4>{item.kind === "text" ? <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{item.body}</p> : <p className="mt-1 truncate text-xs text-slate-500">{item.filename} · {formatFileSize(item.file_size)}</p>}</div><div className="flex shrink-0 gap-1">{item.kind === "file" && <button type="button" onClick={() => downloadArchiveItem(item)} aria-label={`Télécharger ${item.title}`} className="rounded-lg p-2 text-pink-700 hover:bg-pink-50"><Download className="h-4 w-4"/></button>}<button type="button" onClick={() => editArchiveItem(item)} aria-label={`Modifier ${item.title}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil className="h-4 w-4"/></button><button type="button" onClick={() => deleteArchiveItem(item)} aria-label={`Supprimer ${item.title}`} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4"/></button></div></div></article>)}</div> : <p className="rounded-2xl bg-slate-50 p-7 text-center text-sm text-slate-500">Ce dossier est vide. Ajoute des fichiers ou écris une note.</p>}
             </div>;
           })()}
+          {archiveFolderModalOpen && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setArchiveFolderModalOpen(false); }}><section role="dialog" aria-modal="true" aria-labelledby="archive-folder-title" className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-pink-600">Nouvel événement</p><h3 id="archive-folder-title" className="mt-1 text-xl font-black text-fuchsia-950">Créer un dossier</h3></div><button type="button" onClick={() => setArchiveFolderModalOpen(false)} aria-label="Fermer" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5"/></button></div><form onSubmit={createArchiveFolder} className="mt-5 space-y-4"><label className="block text-sm font-bold text-slate-700">Nom de l’événement<input required autoFocus maxLength={180} value={archiveFolderDraft.name} onChange={(event) => setArchiveFolderDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder="Ex. Atelier Hackeuses" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"/></label><label className="block text-sm font-bold text-slate-700">Date de l’événement<input required type="date" value={archiveFolderDraft.event_date} onChange={(event) => setArchiveFolderDraft((draft) => ({ ...draft, event_date: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"/></label><div className="flex justify-end gap-2 pt-1"><button type="button" onClick={() => setArchiveFolderModalOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600">Annuler</button><button type="submit" disabled={!archiveFolderDraft.name.trim() || !archiveFolderDraft.event_date} className="rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Créer le dossier</button></div></form></section></div>}
         </section>
       ) : activeSection === "calendar" ? <>
       <section id="xalette-week-planner" className={`relative overflow-hidden rounded-3xl border ${monthTheme.border} ${monthTheme.panel} shadow-sm`} aria-label="Calendrier éditorial hebdomadaire">
@@ -959,6 +981,8 @@ export default function CMXalette() {
           <p className="text-xs text-slate-500">Aucune de ces valeurs n’est liée à un vrai compte. Elles seront remplacées par des données autorisées lorsque la connexion des réseaux sera configurée.</p>
         </section>
       )}
+
+      </div>
 
       {modalOpen && (
         <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingPostId(null); } }}>
