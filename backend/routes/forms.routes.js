@@ -4,6 +4,7 @@ const pool = require("../db");
 const authMiddleware = require("../middleware/auth.middleware");
 const requireAdmin = require("../middleware/role.middleware");
 const { logAudit } = require("../services/audit");
+const { FIN, parcourir, champsManquants, reponsesRetenues } = require("../services/parcoursFormulaire");
 
 const router = express.Router();
 
@@ -33,6 +34,9 @@ const DEFAULT_SETTINGS = {
   max_submissions: 0,
   one_per_email: false,
   notification_email: "",
+  /* Le titre, l'introduction et les conditions d'accès de chaque page :
+     [{ page, title, description, show_if }]. */
+  pages: [],
 };
 
 function slugify(value) {
@@ -102,6 +106,25 @@ function sanitizeShowIf(showIf) {
   return null;
 }
 
+/* Les pages ne portent rien d'autre qu'un titre, une introduction et des
+   conditions d'accès ; une page sans rien de tout cela n'est pas rangée. */
+function sanitizePages(input) {
+  if (!Array.isArray(input)) return [];
+  const vues = new Set();
+  const pages = [];
+  for (const brut of input.slice(0, 100)) {
+    const page = Math.floor(Number(brut?.page));
+    if (!Number.isFinite(page) || page < 1 || vues.has(page)) continue;
+    vues.add(page);
+    const title = String(brut?.title || "").trim().slice(0, 200);
+    const description = String(brut?.description || "").trim().slice(0, 2000);
+    const show_if = sanitizeShowIf(brut?.show_if);
+    if (!title && !description && !show_if) continue;
+    pages.push({ page, title, description, show_if });
+  }
+  return pages.sort((a, b) => a.page - b.page);
+}
+
 function sanitizeSettings(input) {
   const merged = {
     ...DEFAULT_SETTINGS,
@@ -138,6 +161,7 @@ function sanitizeSettings(input) {
     max_submissions,
     one_per_email,
     notification_email: notification_email || "",
+    pages: sanitizePages(merged.pages),
   };
 }
 
@@ -171,9 +195,20 @@ function sanitizeFields(inputFields) {
       const label = String(field?.label || "").trim();
       if (!label) return null;
 
-      // Les séparateurs sont des éléments visuels : clé autogénérée, pas de validation
+      /* Un titre de section : il ouvre une section, qui court jusqu'au titre
+         suivant. Il porte une introduction et, au besoin, les conditions
+         d'accès de toute la section. Pas de réponse, donc pas de validation. */
       if (type === "separator") {
-        return { key: `sep_${idx + 1}`, label, type, required: false, options: [], page: Math.max(1, Math.floor(Number(field?.page) || 1)), show_if: null };
+        return {
+          key: `sep_${idx + 1}`,
+          label,
+          type,
+          required: false,
+          options: [],
+          help_text: String(field?.help_text || "").trim().slice(0, 2000) || null,
+          page: Math.max(1, Math.floor(Number(field?.page) || 1)),
+          show_if: sanitizeShowIf(field?.show_if),
+        };
       }
 
       const keyRaw = String(field?.key || "").trim();
@@ -198,7 +233,11 @@ function sanitizeFields(inputFields) {
       const jump_rules = Array.isArray(field?.jump_rules)
         ? field.jump_rules
             .filter(r => r && typeof r === "object")
-            .map(r => ({ value: String(r.value ?? ""), page: Math.max(1, Number(r.page) || 1) }))
+            /* Vers une page plus loin, ou « fin » : directement à l'envoi. */
+            .map(r => ({
+              value: String(r.value ?? ""),
+              page: r.page === FIN ? FIN : Math.max(1, Math.floor(Number(r.page)) || 1),
+            }))
             .slice(0, 20)
         : [];
 
@@ -271,49 +310,6 @@ function getSubmissionValueByFieldKey(values, key) {
     if (normalizeFieldKey(entryKey) === normalizedKey) return entryValue;
   }
   return undefined;
-}
-
-function normalizeComparable(value) {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") return value;
-  return String(value);
-}
-
-function isConditionMatch(condition, values) {
-  if (!condition || typeof condition !== "object") return true;
-  const source = values[condition.key];
-  const target = normalizeComparable(condition.value);
-
-  if (Array.isArray(source)) {
-    const sourceValues = source.map((item) => normalizeComparable(item));
-    if (condition.operator === "eq") return sourceValues.includes(target);
-    if (condition.operator === "neq") return !sourceValues.includes(target);
-    if (condition.operator === "contains") {
-      const targetText = String(target).toLowerCase();
-      return sourceValues.some((item) => String(item).toLowerCase().includes(targetText));
-    }
-    return true;
-  }
-
-  const sourceValue = normalizeComparable(source);
-  if (condition.operator === "eq") return sourceValue === target;
-  if (condition.operator === "neq") return sourceValue !== target;
-  if (condition.operator === "contains") {
-    return String(sourceValue).toLowerCase().includes(String(target).toLowerCase());
-  }
-  return true;
-}
-
-function isFieldVisible(field, values) {
-  return isConditionMatch(field?.show_if, values);
-}
-
-function isMissingRequiredValue(field, value) {
-  const isMulti = field?.type === "checkbox" && Array.isArray(field?.options) && field.options.length > 0;
-  if (isMulti) return !Array.isArray(value) || value.length === 0;
-  if (field?.type === "checkbox") return value !== true;
-  return value === undefined || value === null || value === "";
 }
 
 function buildExportRows(fields, submissions) {
@@ -494,8 +490,14 @@ router.post("/public/:slug/submissions", async (req, res) => {
       }
     }
 
-    const values = sanitizeSubmissionValues(req.body?.values);
     const fields = Array.isArray(form.fields) ? form.fields : [];
+    /* Le parcours est recalculé ici, sur les réponses reçues : seules les
+       questions réellement posées sont enregistrées et contrôlées. Une page
+       ou une section dont la personne ne remplit pas les conditions ne lui
+       impose rien, même si elle contient des questions obligatoires. */
+    const recues = sanitizeSubmissionValues(req.body?.values);
+    const parcours = parcourir(fields, settings.pages, recues);
+    const values = reponsesRetenues(parcours, recues);
 
     // Vérification une réponse par email
     if (settings.one_per_email) {
@@ -514,15 +516,10 @@ router.post("/public/:slug/submissions", async (req, res) => {
       }
     }
 
-    // Validation champs requis
-    for (const field of fields) {
-      if (field?.type === "separator") continue;
-      if (!isFieldVisible(field, values)) continue;
-      if (!field?.required) continue;
-      const value = values[field.key];
-      if (isMissingRequiredValue(field, value)) {
-        return res.status(400).json({ error: `Le champ '${field.label}' est requis` });
-      }
+    // Validation des questions obligatoires posées
+    const manquant = champsManquants(parcours, values)[0];
+    if (manquant) {
+      return res.status(400).json({ error: `Le champ '${manquant.label}' est requis` });
     }
 
     await pool.query(

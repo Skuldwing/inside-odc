@@ -1,146 +1,168 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  Plus, FileText, ArrowLeft, Layers, Users, CheckSquare,
-  X, Copy, Trash2, GripVertical, Eye, Settings, Palette,
-  BarChart3, ArrowUp, ArrowDown, ChevronDown,
+  ArrowLeft, Eye, Save, Plus, Heading2, Layers, ArrowUp, ArrowDown, Copy, Trash2,
+  Lock, Flag, CornerDownRight, Hammer, Palette, Settings, BarChart3, BookOpen,
+  MousePointerClick, AlertCircle, FileText,
 } from "lucide-react";
 import api from "../api";
-import RichTextEditor from "../components/RichTextEditor";
-import FieldEditor from "./formulaires/FieldEditor";
 import FormBrandingPanel from "./formulaires/FormBrandingPanel";
 import FormSettingsPanel from "./formulaires/FormSettingsPanel";
 import FormSubmissionsPanel from "./formulaires/FormSubmissionsPanel";
+import { PanneauQuestion, PanneauSection, PanneauPage, PanneauPresentation } from "./formulaires/Panneaux";
 import { useToast, useConfirm } from "../components/ui";
-import { FORM_EDITOR_DRAFT_KEY, FIELD_TYPES } from "./formulaires/constants";
+import { FORM_EDITOR_DRAFT_KEY, FIELD_TYPES, typeDeChamp, TYPES_A_OPTIONS } from "./formulaires/constants";
 import {
-  defaultSettings, isoToLocalDateTime, localDateTimeToIso,
-  createField, createEditor, migrateField,
+  defaultSettings, isoToLocalDateTime, localDateTimeToIso, createField, createEditor, migrateField,
 } from "./formulaires/helpers";
+import {
+  FIN, numeroDePage, numerosDePage, sectionsDeLaPage, questionsAvant, estSection,
+  ajouterQuestion, ajouterSection, dupliquer, deplacerQuestion, deplacerSection, supprimerSection,
+  deplacerVers, deplacerSectionVersPage, infoDePage, majInfoDePage, ajouterPage, supprimerPage,
+  normaliserPages, renommerCle, resumeCondition, resumeSauts, erreursDeStructure,
+} from "./formulaires/structure";
 
-/* ── Tabs ── */
-const TABS = [
-  { id: "champs",    label: "Champs",     Icon: CheckSquare },
-  { id: "apparence", label: "Apparence",  Icon: Palette     },
-  { id: "settings",  label: "Paramètres", Icon: Settings    },
-  { id: "reponses",  label: "Réponses",   Icon: BarChart3   },
+const ONGLETS = [
+  { id: "construction", label: "Construction", Icon: Hammer },
+  { id: "apparence", label: "Apparence", Icon: Palette },
+  { id: "settings", label: "Paramètres", Icon: Settings },
+  { id: "reponses", label: "Réponses", Icon: BarChart3 },
 ];
 
-function TabBar({ active, onChange, submissionsCount }) {
+function useGrandEcran() {
+  const requete = "(min-width: 1024px)";
+  const [grand, setGrand] = useState(() => typeof window !== "undefined" && window.matchMedia(requete).matches);
+  useEffect(() => {
+    const m = window.matchMedia(requete);
+    const suivre = () => setGrand(m.matches);
+    m.addEventListener("change", suivre);
+    return () => m.removeEventListener("change", suivre);
+  }, []);
+  return grand;
+}
+
+/* ===== Ajouter une question : la grille des types ===== */
+function AjoutQuestion({ onAjouter, libelle = "Question", compact = false }) {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!ouvert) return undefined;
+    const fermer = (e) => { if (ref.current && !ref.current.contains(e.target)) setOuvert(false); };
+    document.addEventListener("mousedown", fermer);
+    return () => document.removeEventListener("mousedown", fermer);
+  }, [ouvert]);
   return (
-    <div className="flex border-b border-slate-200 overflow-x-auto flex-shrink-0 bg-white">
-      {TABS.map(({ id, label, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => onChange(id)}
-          className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${
-            active === id
-              ? "border-orange-500 text-orange-600"
-              : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Icon className="w-3.5 h-3.5" />
-          {label}
-          {id === "reponses" && submissionsCount > 0 && (
-            <span className="rounded-full bg-orange-100 text-orange-700 text-xs font-semibold px-1.5 py-0.5 leading-none">
-              {submissionsCount}
-            </span>
-          )}
-        </button>
-      ))}
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOuvert((v) => !v)}
+        aria-expanded={ouvert}
+        className={compact
+          ? "inline-flex items-center gap-1.5 px-2 py-1 text-sm font-bold text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:bg-slate-800"
+          : "btn-secondary px-3 py-2 text-sm"}
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" /> {libelle}
+      </button>
+      {ouvert && (
+        <div className="absolute left-0 top-full z-30 mt-1 grid w-[19rem] grid-cols-2 gap-1 border-2 border-black bg-white p-1.5 shadow-xl dark:border-slate-500 dark:bg-slate-900">
+          {FIELD_TYPES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => { onAjouter(t.value); setOuvert(false); }}
+              className="flex items-center gap-2 px-2 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black hover:text-white dark:text-slate-200"
+            >
+              <t.Icon className="h-4 w-4 shrink-0 text-orange-600" aria-hidden="true" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-/* ── Compact field card (left sidebar) ── */
-function FieldCard({ field, idx, total, isSelected, canRemove, isDragging,
-  onSelect, onRemove, onDuplicate, onMoveUp, onMoveDown,
-  onDragStart, onDrop, onDragEnd }) {
-  const ft  = FIELD_TYPES.find(t => t.value === field.type);
-  const sep = field.type === "separator";
+function BoutonIcone({ titre, onClick, disabled, danger, sombre, children }) {
+  return (
+    <button
+      type="button"
+      title={titre}
+      aria-label={titre}
+      disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      className={`icon-btn h-7 w-7 disabled:pointer-events-none disabled:opacity-25 ${danger ? "icon-btn-danger" : ""} ${
+        sombre ? "!border-slate-500 !text-white hover:!border-orange-500 hover:!bg-orange-500 hover:!text-black" : ""
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Pastille({ Icon, children, ton = "neutre" }) {
+  const tons = {
+    neutre: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    condition: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
+    saut: "bg-orange-50 text-orange-800 dark:bg-orange-950/40 dark:text-orange-300",
+  };
+  return (
+    <span className={`inline-flex max-w-full items-center gap-1 px-1.5 py-0.5 text-[11px] font-semibold ${tons[ton]}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/* ===== Une question, dans le canevas ===== */
+function CarteQuestion({ champ, numero, champs, choisie, premiere, derniere, onChoisir, onMonter, onDescendre, onDupliquer, onSupprimer }) {
+  const type = typeDeChamp(champ.type);
+  const condition = resumeCondition(champ.show_if, champs);
+  const sauts = resumeSauts(champ);
+  const finAtteinte = (champ.jump_rules || []).some((r) => r.page === FIN);
+  const options = TYPES_A_OPTIONS.includes(champ.type) ? (champ.options || []).filter(Boolean) : [];
   return (
     <div
       role="button"
       tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={e => e.key === "Enter" && onSelect()}
-      className={`group relative flex items-center gap-2 rounded-xl border px-2.5 py-2 cursor-pointer transition-all select-none ${
-        isSelected
-          ? "border-orange-400 bg-orange-50 shadow-sm ring-1 ring-orange-100"
-          : sep
-          ? "border-dashed border-slate-200 bg-slate-50/60 hover:bg-slate-100"
-          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-      } ${isDragging ? "opacity-40" : ""}`}
-      draggable
-      onDragStart={onDragStart}
-      onDragOver={e => e.preventDefault()}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
+      onClick={onChoisir}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onChoisir(); } }}
+      className={`group relative flex items-start gap-3 border bg-white px-3 py-2.5 text-left transition-colors dark:bg-slate-900 ${
+        choisie
+          ? "border-black shadow-[inset_4px_0_0_#FF7900] dark:border-white"
+          : "border-slate-300 hover:border-slate-500 dark:border-slate-700"
+      }`}
     >
-      <GripVertical className="w-3.5 h-3.5 text-slate-300 cursor-grab active:cursor-grabbing flex-shrink-0" />
-      <span className="text-sm leading-none w-4 text-center flex-shrink-0">{ft?.icon || "•"}</span>
-      <div className="flex-1 min-w-0">
-        <p className={`text-xs font-semibold truncate leading-tight ${isSelected ? "text-orange-900" : "text-slate-700"}`}>
-          {field.label || <em className="not-italic text-slate-500">Sans titre</em>}
-          {field.required && <span className="text-red-400 ml-0.5 font-normal">*</span>}
+      <span className="mt-0.5 w-5 shrink-0 text-right text-xs font-bold tabular-nums text-slate-400">{numero}</span>
+      <type.Icon className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
+          {champ.label || <span className="italic text-slate-400">Sans intitulé</span>}
+          {champ.required && <span className="ml-0.5 text-orange-600" title="Obligatoire">*</span>}
         </p>
-        <p className="text-xs text-slate-500 leading-tight">{ft?.label || field.type}</p>
+        <p className="mt-0.5 truncate text-xs text-slate-500">
+          {type.label}
+          {options.length > 0 && ` · ${options.slice(0, 4).join(" · ")}${options.length > 4 ? " …" : ""}`}
+        </p>
+        {(condition || sauts) && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {condition && <Pastille Icon={Lock} ton="condition">Si {condition}</Pastille>}
+            {sauts && <Pastille Icon={finAtteinte ? Flag : CornerDownRight} ton="saut">{sauts}</Pastille>}
+          </div>
+        )}
       </div>
-      <div className={`flex items-center gap-0.5 flex-shrink-0 transition-opacity ${isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
-        <button type="button" title="Monter" disabled={idx === 0}
-          onClick={e => { e.stopPropagation(); onMoveUp(); }}
-          className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-20 transition-colors">
-          <ArrowUp className="w-2.5 h-2.5 text-slate-500" />
-        </button>
-        <button type="button" title="Descendre" disabled={idx === total - 1}
-          onClick={e => { e.stopPropagation(); onMoveDown(); }}
-          className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-20 transition-colors">
-          <ArrowDown className="w-2.5 h-2.5 text-slate-500" />
-        </button>
-        <button type="button" title="Dupliquer"
-          onClick={e => { e.stopPropagation(); onDuplicate(); }}
-          className="p-0.5 rounded hover:bg-slate-200 text-slate-500 transition-colors">
-          <Copy className="w-2.5 h-2.5" />
-        </button>
-        <button type="button" title="Supprimer" disabled={!canRemove}
-          onClick={e => { e.stopPropagation(); onRemove(); }}
-          className="p-0.5 rounded hover:bg-red-100 text-slate-500 hover:text-red-500 disabled:opacity-20 transition-colors">
-          <Trash2 className="w-2.5 h-2.5" />
-        </button>
+      <div className={`flex shrink-0 items-center gap-1 ${choisie ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
+        <BoutonIcone titre="Monter" onClick={onMonter} disabled={premiere}><ArrowUp className="h-3.5 w-3.5" /></BoutonIcone>
+        <BoutonIcone titre="Descendre" onClick={onDescendre} disabled={derniere}><ArrowDown className="h-3.5 w-3.5" /></BoutonIcone>
+        <BoutonIcone titre="Dupliquer" onClick={onDupliquer}><Copy className="h-3.5 w-3.5" /></BoutonIcone>
+        <BoutonIcone titre="Supprimer" onClick={onSupprimer} danger><Trash2 className="h-3.5 w-3.5" /></BoutonIcone>
       </div>
-    </div>
-  );
-}
-
-/* ── Field type picker (popover) ── */
-function TypePickerPopover({ onAdd, onClose }) {
-  const groups = {};
-  for (const ft of FIELD_TYPES) {
-    if (!groups[ft.group]) groups[ft.group] = [];
-    groups[ft.group].push(ft);
-  }
-  return (
-    <div className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-y-auto max-h-80 z-40 p-2">
-      {Object.entries(groups).map(([group, types]) => (
-        <div key={group} className="mb-1">
-          <p className="text-xs font-bold uppercase tracking-widest text-slate-500 px-2 py-1">{group}</p>
-          {types.map(ft => (
-            <button key={ft.value} type="button"
-              onClick={() => { onAdd(ft.value); onClose(); }}
-              className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 hover:bg-orange-50 hover:text-orange-700 transition-colors text-left">
-              <span className="text-base leading-none w-5 flex-shrink-0">{ft.icon}</span>
-              {ft.label}
-            </button>
-          ))}
-        </div>
-      ))}
     </div>
   );
 }
 
 /* ══════════════════════════════════════════
-   FormulaireEditor
+   L'éditeur
 ══════════════════════════════════════════ */
 export default function FormulaireEditor() {
   const toast = useToast();
@@ -148,48 +170,43 @@ export default function FormulaireEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const isNew = !id || id === "new";
+  const grandEcran = useGrandEcran();
 
-  /* ── state ── */
-  const [loading, setLoading]           = useState(!isNew);
-  const [saving, setSaving]             = useState(false);
-  const [activeTab, setActiveTab]       = useState("champs");
-  const [submissions, setSubmissions]   = useState([]);
+  const [loading, setLoading] = useState(!isNew);
+  const [saving, setSaving] = useState(false);
+  const [onglet, setOnglet] = useState("construction");
+  const [submissions, setSubmissions] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
-  const [exportingFormat, setExportingFormat]       = useState("");
-  const [notice, setNotice]             = useState("");
-  const [validationErrors, setValidationErrors]     = useState([]);
-  const [lastDraftSavedAt, setLastDraftSavedAt]     = useState("");
-  const [draggedFieldIndex, setDraggedFieldIndex]   = useState(null);
-  const [editor, setEditor]             = useState(createEditor());
-  const [selectedFieldId, setSelectedFieldId]       = useState(null);
-  const [activePage, setActivePage]     = useState(1);
-  const [showTypePicker, setShowTypePicker]         = useState(false);
-  const typePickerRef = useRef(null);
+  const [exportingFormat, setExportingFormat] = useState("");
+  const [notice, setNotice] = useState("");
+  const [erreurs, setErreurs] = useState([]);
+  const [brouillonLe, setBrouillonLe] = useState("");
+  const [editor, setEditor] = useState(createEditor());
+  const [pageActive, setPageActive] = useState(1);
+  /* Ce qu'on modifie dans le panneau de droite : l'accueil, une page, ou un
+     élément du formulaire (question ou titre de section). */
+  const [selection, setSelection] = useState(null);
 
-  /* ── derived ── */
-  const pageNums = [...new Set(editor.fields.map(f => Number(f.page || 1)))].sort((a, b) => a - b);
-  const effectiveActivePage = pageNums.includes(activePage) ? activePage : (pageNums[0] || 1);
-  const selectedFieldIdx = editor.fields.findIndex(f => f._id === selectedFieldId);
-  const selectedField    = selectedFieldIdx >= 0 ? editor.fields[selectedFieldIdx] : null;
-  const activePageFields = editor.fields.filter(f => Number(f.page || 1) === effectiveActivePage);
-  const totalPages       = pageNums.length;
-  const realFieldsCount  = editor.fields.filter(f => f.type !== "separator").length;
+  const champs = editor.fields;
+  const pages = useMemo(() => numerosDePage(champs), [champs]);
+  const page = pages.includes(pageActive) ? pageActive : pages[0];
+  const sections = useMemo(() => sectionsDeLaPage(champs, page), [champs, page]);
+  const nbQuestions = champs.filter((c) => !estSection(c)).length;
 
-  /* ── close type picker on outside click ── */
-  useEffect(() => {
-    const handler = e => {
-      if (typePickerRef.current && !typePickerRef.current.contains(e.target)) setShowTypePicker(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+  /* Le numéro de chaque question dans l'ordre de lecture du formulaire. */
+  const numeros = useMemo(() => {
+    const m = new Map();
+    let n = 0;
+    for (const p of pages) for (const c of champs) if (numeroDePage(c) === p && !estSection(c)) m.set(c._id, (n += 1));
+    return m;
+  }, [champs, pages]);
 
-  /* ── load form ── */
+  /* ── Chargement ── */
   useEffect(() => {
     if (!isNew) {
       setLoading(true);
       api.get(`/forms/${id}`)
-        .then(res => {
+        .then((res) => {
           const form = res.data;
           const fields = Array.isArray(form.fields) && form.fields.length
             ? form.fields.map((f, i) => migrateField(f, i))
@@ -209,138 +226,198 @@ export default function FormulaireEditor() {
             },
             submissions_count: Number(form.submissions_count || 0),
           });
-          if (fields.length) setSelectedFieldId(fields[0]._id);
+          setSubmissions([]);
+          const premiere = fields.find((f) => !estSection(f));
+          setPageActive(premiere ? numeroDePage(premiere) : 1);
+          setSelection(premiere && window.matchMedia("(min-width: 1024px)").matches ? { type: "champ", id: premiere._id } : null);
         })
-        .catch(() => setNotice("Erreur chargement formulaire."))
+        .catch(() => setNotice("Le formulaire n'a pas pu être chargé."))
         .finally(() => setLoading(false));
       return;
     }
 
-    let nextEditor = createEditor();
-    let restored = false;
-    let savedAt = "";
+    let suivant = createEditor();
+    let restaure = false;
+    let le = "";
     try {
-      const raw = localStorage.getItem(FORM_EDITOR_DRAFT_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.editor && Array.isArray(parsed.editor.fields)) {
-          nextEditor = {
+      const brut = localStorage.getItem(FORM_EDITOR_DRAFT_KEY);
+      if (brut) {
+        const lu = JSON.parse(brut);
+        if (lu?.editor && Array.isArray(lu.editor.fields)) {
+          suivant = {
             ...createEditor(),
-            ...parsed.editor,
-            id: null, slug: "",
+            ...lu.editor,
+            id: null,
+            slug: "",
             submissions_count: 0,
-            settings: { ...defaultSettings(), ...(parsed.editor.settings || {}) },
-            fields: parsed.editor.fields.length
-              ? parsed.editor.fields.map((f, i) => ({ ...createField("text", i + 1), ...f, page: Number(f?.page) > 0 ? Number(f.page) : 1 }))
-              : [createField("text", 1)],
+            settings: { ...defaultSettings(), ...(lu.editor.settings || {}) },
+            fields: lu.editor.fields.length ? lu.editor.fields.map((f, i) => migrateField(f, i)) : [createField("text", 1)],
           };
-          restored = true;
-          savedAt = String(parsed?.savedAt || "");
+          restaure = true;
+          le = String(lu?.savedAt || "");
         }
       }
-    } catch {}
-    setEditor(nextEditor);
-    if (nextEditor.fields.length) setSelectedFieldId(nextEditor.fields[0]._id);
-    setNotice(restored ? "Brouillon local restauré." : "");
-    setLastDraftSavedAt(savedAt);
+    } catch { /* brouillon illisible : on repart de zéro */ }
+    setEditor(suivant);
+    setPageActive(1);
+    setSelection(window.matchMedia("(min-width: 1024px)").matches && suivant.fields[0] ? { type: "champ", id: suivant.fields[0]._id } : null);
+    setNotice(restaure ? "Votre brouillon a été restauré." : "");
+    setBrouillonLe(le);
   }, [id, isNew]);
 
-  /* ── draft autosave ── */
+  /* ── Brouillon local d'un nouveau formulaire ── */
   useEffect(() => {
-    if (!isNew || editor.id) return;
+    if (!isNew || editor.id) return undefined;
     const t = setTimeout(() => {
       try {
-        const savedAt = new Date().toISOString();
-        localStorage.setItem(FORM_EDITOR_DRAFT_KEY, JSON.stringify({ editor, savedAt }));
-        setLastDraftSavedAt(savedAt);
-      } catch {}
+        const le = new Date().toISOString();
+        localStorage.setItem(FORM_EDITOR_DRAFT_KEY, JSON.stringify({ editor, savedAt: le }));
+        setBrouillonLe(le);
+      } catch { /* stockage plein ou bloqué */ }
     }, 700);
     return () => clearTimeout(t);
   }, [editor, isNew]);
 
-  /* ── tab switch ── */
-  const handleTabChange = async tab => {
-    setActiveTab(tab);
-    if (tab === "reponses" && editor.id && !submissions.length) {
+  /* ── Modifier la structure : chaque changement passe par ici, et les
+     pages restent numérotées sans trou. ── */
+  const appliquer = (fabrique) => {
+    setEditor((prec) => {
+      const resultat = fabrique(prec);
+      const normal = normaliserPages(resultat.fields ?? prec.fields, resultat.settings ?? prec.settings);
+      return { ...prec, ...resultat, fields: normal.champs, settings: normal.settings };
+    });
+  };
+  const majChamp = (cid, patch) =>
+    appliquer((e) => ({ fields: e.fields.map((c) => (c._id === cid ? { ...c, ...patch } : c)) }));
+  const majSettings = (patch) => setEditor((e) => ({ ...e, settings: { ...e.settings, ...patch } }));
+
+  const choisir = (sel) => setSelection(sel);
+  const choisirChamp = (champ) => { setPageActive(numeroDePage(champ)); choisir({ type: "champ", id: champ._id }); };
+
+  const nouvelleQuestion = (type, enteteId = null) => {
+    const { champs: suite, nouveau } = ajouterQuestion(champs, type, page, enteteId);
+    appliquer(() => ({ fields: suite }));
+    choisir({ type: "champ", id: nouveau._id });
+  };
+  const nouvelleSection = () => {
+    const { champs: suite, nouveau } = ajouterSection(champs, page);
+    appliquer(() => ({ fields: suite }));
+    choisir({ type: "champ", id: nouveau._id });
+  };
+  const nouvellePage = () => {
+    const { champs: suite, page: numero, nouveau } = ajouterPage(champs);
+    appliquer(() => ({ fields: suite }));
+    setPageActive(numero);
+    choisir({ type: "champ", id: nouveau._id });
+  };
+  const dupliquerChamp = (cid) => {
+    const { champs: suite, nouveau } = dupliquer(champs, cid);
+    appliquer(() => ({ fields: suite }));
+    if (nouveau) choisir({ type: "champ", id: nouveau._id });
+  };
+  const supprimerQuestion = async (champ) => {
+    if (nbQuestions <= 1) { toast.error("Un formulaire garde au moins une question."); return; }
+    const utilisee = champs.some((c) => c.show_if?.rules?.some((r) => r.key === champ.key))
+      || (editor.settings?.pages || []).some((p) => p.show_if?.rules?.some((r) => r.key === champ.key));
+    if (utilisee) {
+      const ok = await confirm({
+        title: "Supprimer cette question ?",
+        body: "Des conditions d'accès s'appuient sur elle : elles ne pourront plus s'ouvrir tant que vous ne les aurez pas corrigées.",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    appliquer((e) => ({ fields: e.fields.filter((c) => c._id !== champ._id) }));
+    if (selection?.id === champ._id) setSelection(null);
+  };
+  const retirerSection = async (section, avecQuestions) => {
+    const nb = sectionsDeLaPage(champs, numeroDePage(section)).find((s) => s.entete?._id === section._id)?.questions.length || 0;
+    if (avecQuestions && nb) {
+      const ok = await confirm({
+        title: `Supprimer « ${section.label || "la section"} » et ses ${nb} question${nb > 1 ? "s" : ""} ?`,
+        body: "Les réponses déjà reçues restent dans l'export, mais ces questions ne seront plus posées.",
+        destructive: true,
+      });
+      if (!ok) return;
+      if (nb >= nbQuestions) { toast.error("Un formulaire garde au moins une question."); return; }
+    }
+    appliquer((e) => ({ fields: supprimerSection(e.fields, section._id, avecQuestions) }));
+    setSelection(null);
+  };
+  const retirerPage = async (numero) => {
+    const ok = await confirm({
+      title: `Supprimer la page ${numero} ?`,
+      body: "Ses questions ne sont pas supprimées : elles rejoignent la page voisine.",
+      destructive: true,
+    });
+    if (!ok) return;
+    appliquer((e) => {
+      const r = supprimerPage(e.fields, e.settings, numero);
+      return { fields: r.champs, settings: r.settings };
+    });
+    setPageActive(Math.max(1, numero - 1));
+    setSelection(null);
+  };
+
+  /* ── Onglets ── */
+  const changerOnglet = async (suivant) => {
+    setOnglet(suivant);
+    if (suivant === "reponses" && editor.id && !submissions.length) {
       setSubmissionsLoading(true);
       try {
         const res = await api.get(`/forms/${editor.id}/submissions`);
         setSubmissions(res.data || []);
-      } catch {} finally { setSubmissionsLoading(false); }
+      } catch { /* l'onglet affiche une liste vide */ } finally { setSubmissionsLoading(false); }
     }
   };
 
-  /* ── export ── */
-  const handleExport = async format => {
+  const exporter = async (format) => {
     if (!editor.id) return;
     setExportingFormat(format);
     try {
       const res = await api.get(`/forms/${editor.id}/submissions/export.${format}`, { responseType: "blob" });
       const blob = new Blob([res.data], {
-        type: format === "xlsx"
-          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          : "text/csv;charset=utf-8",
+        type: format === "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv;charset=utf-8",
       });
       const url = window.URL.createObjectURL(blob);
-      const a   = document.createElement("a");
-      a.href = url; a.download = `${editor.slug || `form-${editor.id}`}-reponses.${format}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${editor.slug || `form-${editor.id}`}-reponses.${format}`;
       document.body.appendChild(a); a.click(); a.remove();
       window.URL.revokeObjectURL(url);
     } catch { toast.error("L'export a échoué."); } finally { setExportingFormat(""); }
   };
 
-  const handleDeleteSubmission = async sid => {
+  const supprimerReponse = async (sid) => {
     try {
       await api.delete(`/forms/${editor.id}/submissions/${sid}`);
-      setSubmissions(prev => prev.filter(s => s.id !== sid));
-      setEditor(prev => ({ ...prev, submissions_count: Math.max(0, (prev.submissions_count || 0) - 1) }));
+      setSubmissions((prec) => prec.filter((s) => s.id !== sid));
+      setEditor((prec) => ({ ...prec, submissions_count: Math.max(0, (prec.submissions_count || 0) - 1) }));
     } catch { toast.error("La suppression de la réponse a échoué."); }
   };
 
-  /* ── save ── */
-  const handleSave = async e => {
+  /* ── Enregistrer ── */
+  const enregistrer = async (e) => {
     e.preventDefault();
-    const errors = [];
-    if (!editor.title.trim()) errors.push({ message: "Le titre du formulaire est requis." });
-    if (!editor.fields.length) errors.push({ message: "Ajoutez au moins un champ." });
-    const seenKeys = new Set();
-    editor.fields.forEach((field, i) => {
-      const label = String(field?.label || "").trim();
-      const key   = String(field?.key   || "").trim();
-      if (!label) errors.push({ message: `Champ ${i + 1} : libellé requis.`, fieldId: field._id });
-      if (field.type === "separator") return;
-      if (!key) errors.push({ message: `Champ ${i + 1} : clé requise.`, fieldId: field._id });
-      else if (seenKeys.has(key)) errors.push({ message: `Clé '${key}' en doublon (champ ${i + 1}).`, fieldId: field._id });
-      else seenKeys.add(key);
-      if (["select","checkbox","radio"].includes(field.type) && !(field.options || []).filter(Boolean).length)
-        errors.push({ message: `Champ ${i + 1} : ajoutez au moins une option.`, fieldId: field._id });
-      if (field?.show_if?.rules) {
-        for (const rule of field.show_if.rules) {
-          if (!String(rule.key || "").trim()) {
-            errors.push({ message: `Champ ${i + 1} : sélectionnez un champ dans les conditions.`, fieldId: field._id });
-            break;
-          }
-        }
-      }
-    });
-    const openAtIso  = localDateTimeToIso(editor.settings?.open_at);
-    const closeAtIso = localDateTimeToIso(editor.settings?.close_at);
-    if (openAtIso && closeAtIso && Date.parse(openAtIso) >= Date.parse(closeAtIso))
-      errors.push({ message: "La date de fermeture doit être après l'ouverture." });
-
-    if (errors.length) {
-      setValidationErrors(errors);
-      setNotice("Corrigez les erreurs avant de sauvegarder.");
-      setActiveTab("champs");
-      const first = errors.find(err => err.fieldId);
-      if (first) {
-        const field = editor.fields.find(f => f._id === first.fieldId);
-        if (field) { setSelectedFieldId(field._id); setActivePage(Number(field.page || 1)); }
-      }
+    const liste = [];
+    if (!editor.title.trim()) liste.push({ message: "Donnez un titre au formulaire." });
+    liste.push(...erreursDeStructure(champs, editor.settings));
+    const ouverture = localDateTimeToIso(editor.settings?.open_at);
+    const fermeture = localDateTimeToIso(editor.settings?.close_at);
+    if (ouverture && fermeture && Date.parse(ouverture) >= Date.parse(fermeture)) {
+      liste.push({ message: "La date de fermeture doit venir après l'ouverture." });
+    }
+    if (liste.length) {
+      setErreurs(liste);
+      setOnglet("construction");
+      const premiere = liste.find((x) => x.cible);
+      if (premiere) allerA(premiere.cible);
       return;
     }
 
-    setValidationErrors([]); setNotice(""); setSaving(true);
+    setErreurs([]);
+    setNotice("");
+    setSaving(true);
     try {
       const payload = {
         title: editor.title,
@@ -349,427 +426,431 @@ export default function FormulaireEditor() {
         settings: {
           ...defaultSettings(),
           ...(editor.settings || {}),
-          open_at:  localDateTimeToIso(editor.settings?.open_at),
-          close_at: localDateTimeToIso(editor.settings?.close_at),
+          open_at: ouverture,
+          close_at: fermeture,
         },
-        fields: editor.fields.map(f => ({
+        fields: champs.map((f) => ({
           ...f,
-          page:       Number(f.page) > 0 ? Number(f.page) : 1,
-          options:    Array.isArray(f.options) ? f.options.filter(Boolean) : [],
-          show_if:    f.show_if?.rules?.length ? f.show_if : null,
+          page: numeroDePage(f),
+          options: Array.isArray(f.options) ? f.options.filter(Boolean) : [],
+          show_if: f.show_if?.rules?.length ? f.show_if : null,
           jump_rules: Array.isArray(f.jump_rules) ? f.jump_rules : [],
         })),
       };
-      if (editor.id) await api.put(`/forms/${editor.id}`, payload);
-      else { await api.post("/forms", payload); localStorage.removeItem(FORM_EDITOR_DRAFT_KEY); }
-      navigate("/formulaires");
+      if (editor.id) {
+        const res = await api.put(`/forms/${editor.id}`, payload);
+        setEditor((prec) => ({ ...prec, slug: res.data?.slug || prec.slug }));
+        toast.success("Formulaire enregistré.");
+      } else {
+        const res = await api.post("/forms", payload);
+        try { localStorage.removeItem(FORM_EDITOR_DRAFT_KEY); } catch { /* rien */ }
+        toast.success("Formulaire créé.");
+        navigate(res.data?.id ? `/formulaires/${res.data.id}/edit` : "/formulaires", { replace: true });
+      }
     } catch (err) {
       toast.error(err?.response?.data?.error || "L'enregistrement du formulaire a échoué.");
     } finally { setSaving(false); }
   };
 
-  /* ── field operations ── */
-  const addField = (type = "text", page = null) => {
-    const idx        = editor.fields.length + 1;
-    const targetPage = page ?? effectiveActivePage;
-    const newField   = { ...createField(type, idx), page: targetPage };
-    setEditor(prev => ({ ...prev, fields: [...prev.fields, newField] }));
-    setSelectedFieldId(newField._id);
-    if (targetPage !== effectiveActivePage) setActivePage(targetPage);
+  const allerA = (cible) => {
+    setOnglet("construction");
+    if (cible.page) setPageActive(cible.page);
+    setSelection(cible.id ? { type: "champ", id: cible.id } : { type: "page", page: cible.page });
   };
 
-  const removeField = idx => {
-    const removedId  = editor.fields[idx]?._id;
-    const remaining  = editor.fields.filter((_, i) => i !== idx);
-    if (removedId === selectedFieldId) {
-      const next = remaining[Math.min(idx, remaining.length - 1)];
-      setSelectedFieldId(next?._id || null);
-    }
-    setEditor(prev => ({ ...prev, fields: remaining }));
-  };
-
-  const duplicateField = idx => {
-    const field  = editor.fields[idx];
-    const newId  = `f_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const copy   = { ...field, _id: newId, key: field.type === "separator" ? `sep_${editor.fields.length + 1}` : `${field.key}_copie`, label: `${field.label} (copie)` };
-    const next   = [...editor.fields];
-    next.splice(idx + 1, 0, copy);
-    setEditor(prev => ({ ...prev, fields: next }));
-    setSelectedFieldId(copy._id);
-  };
-
-  const updateField = (idx, patch) =>
-    setEditor(prev => ({ ...prev, fields: prev.fields.map((f, i) => i === idx ? { ...f, ...patch } : f) }));
-
-  const moveField = (from, to) => {
-    if (from === to) return;
-    setEditor(prev => {
-      if (from < 0 || to < 0 || from >= prev.fields.length || to >= prev.fields.length) return prev;
-      const next = [...prev.fields];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      return { ...prev, fields: next };
-    });
-  };
-
-  const addPage = () => {
-    const newPage  = (pageNums.length ? Math.max(...pageNums) : 1) + 1;
-    const newField = { ...createField("text", editor.fields.length + 1), page: newPage };
-    setEditor(prev => ({ ...prev, fields: [...prev.fields, newField] }));
-    setActivePage(newPage);
-    setSelectedFieldId(newField._id);
-  };
-
-  const removePage = async pageNum => {
-    if (pageNum <= 1) return;
-    const ok = await confirm({
-      title: `Supprimer la page ${pageNum} ?`,
-      body: `Ses champs seront fusionnés avec la page ${pageNum - 1}.`,
-      destructive: true,
-    });
-    if (!ok) return;
-    setEditor(prev => ({
-      ...prev,
-      fields: prev.fields.map(f => {
-        const p = Number(f.page || 1);
-        if (p === pageNum) return { ...f, page: pageNum - 1 };
-        if (p > pageNum)  return { ...f, page: p - 1 };
-        return f;
-      }),
-    }));
-    if (activePage === pageNum) setActivePage(pageNum - 1);
-  };
-
-  /* ── loading ── */
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center text-slate-500">
-        Chargement du formulaire…
-      </div>
+  /* ── Le panneau de droite ── */
+  const selectionne = selection?.type === "champ" ? champs.find((c) => c._id === selection.id) : null;
+  let panneau = null;
+  const fermer = grandEcran ? null : () => setSelection(null);
+  if (selection?.type === "presentation") {
+    panneau = (
+      <PanneauPresentation
+        Icon={BookOpen}
+        editor={editor}
+        onDescription={(description) => setEditor((e) => ({ ...e, description }))}
+        onSettings={majSettings}
+        onFermer={fermer}
+      />
+    );
+  } else if (selection?.type === "page") {
+    const numero = pages.includes(selection.page) ? selection.page : page;
+    panneau = (
+      <PanneauPage
+        Icon={Layers}
+        info={infoDePage(editor.settings, numero)}
+        premiere={numero === pages[0]}
+        nbPages={pages.length}
+        questionsAvant={questionsAvant(champs, { page: numero })}
+        onUpdate={(patch) => setEditor((e) => ({ ...e, settings: majInfoDePage(e.settings, numero, patch) }))}
+        onSupprimer={() => retirerPage(numero)}
+        onFermer={fermer}
+      />
+    );
+  } else if (selectionne && estSection(selectionne)) {
+    const sectionsPage = sectionsDeLaPage(champs, numeroDePage(selectionne)).filter((s) => s.entete);
+    const position = sectionsPage.findIndex((s) => s.entete._id === selectionne._id);
+    panneau = (
+      <PanneauSection
+        section={selectionne}
+        nbQuestions={sectionsPage[position]?.questions.length || 0}
+        pages={pages}
+        questionsAvant={questionsAvant(champs, { id: selectionne._id })}
+        peutMonter={position > 0}
+        peutDescendre={position >= 0 && position < sectionsPage.length - 1}
+        onUpdate={(patch) => majChamp(selectionne._id, patch)}
+        onMonter={() => appliquer((e) => ({ fields: deplacerSection(e.fields, selectionne._id, -1) }))}
+        onDescendre={() => appliquer((e) => ({ fields: deplacerSection(e.fields, selectionne._id, 1) }))}
+        onDeplacerPage={(p) => { appliquer((e) => ({ fields: deplacerSectionVersPage(e.fields, selectionne._id, p) })); setPageActive(p); }}
+        onSupprimer={(avec) => retirerSection(selectionne, avec)}
+        onFermer={fermer}
+      />
+    );
+  } else if (selectionne) {
+    panneau = (
+      <PanneauQuestion
+        key={selectionne._id}
+        champ={selectionne}
+        champs={champs}
+        pages={pages}
+        questionsAvant={questionsAvant(champs, { id: selectionne._id })}
+        onUpdate={(patch) => majChamp(selectionne._id, patch)}
+        onRemove={() => supprimerQuestion(selectionne)}
+        onDuplicate={() => dupliquerChamp(selectionne._id)}
+        onCleChange={(ancienne, nouvelle) => {
+          if (champs.some((c) => c.key === nouvelle && c._id !== selectionne._id)) {
+            toast.error(`La clé « ${nouvelle} » est déjà prise.`);
+            return;
+          }
+          appliquer((e) => {
+            const r = renommerCle(e.fields, e.settings, ancienne, nouvelle);
+            return { fields: r.champs.map((c) => (c._id === selectionne._id ? { ...c, key: nouvelle } : c)), settings: r.settings };
+          });
+        }}
+        onDeplacer={(p, enteteId) => { appliquer((e) => ({ fields: deplacerVers(e.fields, selectionne._id, p, enteteId) })); setPageActive(p); }}
+        onFermer={fermer}
+      />
     );
   }
 
-  /* ── render ── */
-  return (
-    <form onSubmit={handleSave} className="flex flex-col" style={{ minHeight: "calc(100vh - 64px)" }}>
+  if (loading) {
+    return <div className="flex min-h-[60vh] items-center justify-center text-slate-500">Chargement du formulaire…</div>;
+  }
 
-      {/* ════════ TOP BAR ════════ */}
-      <div className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center gap-3 shadow-sm flex-shrink-0">
-        <button type="button" onClick={() => navigate("/formulaires")} className="btn-ghost border p-2 flex-shrink-0">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
+  const infoPage = infoDePage(editor.settings, page);
+  const conditionPage = page !== pages[0] ? resumeCondition(infoPage.show_if, champs) : "";
+  const pageChoisie = selection?.type === "page" && (selection.page === page);
 
-        {/* Inline editable title */}
-        <div className="flex-1 min-w-0">
-          <input
-            className="font-semibold text-slate-900 text-base bg-transparent border-0 outline-none w-full placeholder:text-slate-500 hover:bg-slate-50 focus:bg-white rounded px-1 py-0.5 focus:ring-1 focus:ring-orange-300 transition-all"
-            placeholder="Titre du formulaire…"
-            value={editor.title}
-            onChange={e => setEditor(prev => ({ ...prev, title: e.target.value }))}
-          />
-          {editor.slug && <p className="text-xs text-slate-500 font-mono px-1">/f/{editor.slug}</p>}
+  /* Le canevas de la page ouverte : son en-tête, puis ses sections. */
+  const canevas = (
+    <div className="space-y-4">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => choisir({ type: "page", page })}
+        onKeyDown={(e) => { if (e.key === "Enter") choisir({ type: "page", page }); }}
+        className={`cursor-pointer border-l-[6px] bg-white px-4 py-3 transition-colors dark:bg-slate-900 ${
+          pageChoisie ? "border-black outline outline-1 outline-black dark:border-white" : "border-orange-500 hover:bg-orange-50/40 dark:hover:bg-slate-800"
+        }`}
+      >
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Page {page} sur {pages.length}</p>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">{infoPage.title || `Page ${page}`}</h2>
+        {infoPage.description && <p className="mt-1 whitespace-pre-line text-sm text-slate-600 dark:text-slate-300">{infoPage.description}</p>}
+        <div className="mt-2 flex flex-wrap gap-1">
+          {conditionPage
+            ? <Pastille Icon={Lock} ton="condition">Ouverte seulement si {conditionPage}</Pastille>
+            : <span className="text-xs text-slate-500">{page === pages[0] ? "Première page" : "Ouverte à tous"} · cliquez pour modifier la page</span>}
         </div>
-
-        {/* Status chip */}
-        <button
-          type="button"
-          onClick={() => setEditor(prev => ({ ...prev, status: prev.status === "active" ? "draft" : "active" }))}
-          className={`flex-shrink-0 hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full border transition-all ${
-            editor.status === "active"
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-              : "bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200"
-          }`}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${editor.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-          {editor.status === "active" ? "Actif" : "Brouillon"}
-        </button>
-
-        {/* Preview */}
-        {editor.slug && (
-          <a href={`/f/${editor.slug}`} target="_blank" rel="noopener noreferrer"
-            className="btn-ghost border p-2 flex-shrink-0" title="Prévisualiser">
-            <Eye className="w-4 h-4" />
-          </a>
-        )}
-
-        {/* Draft save indicator */}
-        {!editor.id && lastDraftSavedAt && (
-          <span className="text-xs text-slate-500 hidden lg:inline flex-shrink-0">
-            Sauvegardé {new Date(lastDraftSavedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-          </span>
-        )}
-
-        <button type="button" onClick={() => navigate("/formulaires")} className="btn-ghost border hidden sm:inline-flex flex-shrink-0">
-          Annuler
-        </button>
-        <button type="submit" className="btn-primary flex-shrink-0" disabled={saving}>
-          <FileText className="w-4 h-4" />
-          {saving ? "Sauvegarde…" : editor.id ? "Enregistrer" : "Créer"}
-        </button>
       </div>
 
-      {/* ════════ NOTICES ════════ */}
-      {(notice || validationErrors.length > 0) && (
-        <div className="px-4 sm:px-6 pt-3 space-y-2 flex-shrink-0">
-          {notice && (
-            <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm text-orange-800 flex items-center justify-between gap-2">
-              <span>{notice}</span>
-              <button type="button" onClick={() => setNotice("")} className="flex-shrink-0"><X className="w-3.5 h-3.5" /></button>
+      {sections.length === 0 && (
+        <div className="border-2 border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Cette page est vide.</div>
+      )}
+
+      {sections.map((section) => {
+        const titre = section.entete;
+        const choisie = titre && selection?.id === titre._id;
+        const conditionSection = titre ? resumeCondition(titre.show_if, champs) : "";
+        const titrees = sections.filter((s) => s.entete);
+        const rang = titre ? titrees.indexOf(section) : -1;
+        const questionsDeLaPage = champs.filter((c) => numeroDePage(c) === page);
+        return (
+          <section key={titre?._id || "sans-titre"} className={titre ? "border border-slate-300 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-900/40" : ""}>
+            {titre && (
+              <header
+                role="button"
+                tabIndex={0}
+                onClick={() => choisirChamp(titre)}
+                onKeyDown={(e) => { if (e.key === "Enter") choisirChamp(titre); }}
+                className={`group flex cursor-pointer items-start gap-3 border-b-2 px-4 py-3 ${
+                  choisie ? "border-orange-500 bg-black text-white" : "border-black bg-white hover:bg-slate-50 dark:border-slate-500 dark:bg-slate-900"
+                }`}
+              >
+                <Heading2 className="mt-1 h-5 w-5 shrink-0 text-orange-500" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className={`text-[11px] font-bold uppercase tracking-wider ${choisie ? "text-orange-500" : "text-slate-500"}`}>Section</p>
+                  <h3 className={`text-base font-bold ${choisie ? "text-white" : "text-slate-900 dark:text-white"}`}>{titre.label || "Sans titre"}</h3>
+                  {titre.help_text && <p className={`mt-0.5 line-clamp-2 text-sm ${choisie ? "text-slate-300" : "text-slate-600 dark:text-slate-300"}`}>{titre.help_text}</p>}
+                  {conditionSection && <div className="mt-1.5"><Pastille Icon={Lock} ton="condition">Proposée seulement si {conditionSection}</Pastille></div>}
+                </div>
+                <div className={`flex shrink-0 items-center gap-1 ${choisie ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
+                  <BoutonIcone sombre={choisie} titre="Monter la section" disabled={rang <= 0} onClick={() => appliquer((e) => ({ fields: deplacerSection(e.fields, titre._id, -1) }))}><ArrowUp className="h-3.5 w-3.5" /></BoutonIcone>
+                  <BoutonIcone sombre={choisie} titre="Descendre la section" disabled={rang === titrees.length - 1} onClick={() => appliquer((e) => ({ fields: deplacerSection(e.fields, titre._id, 1) }))}><ArrowDown className="h-3.5 w-3.5" /></BoutonIcone>
+                </div>
+              </header>
+            )}
+            <div className={titre ? "space-y-2 p-3" : "space-y-2"}>
+              {section.questions.map(({ champ }) => {
+                const position = questionsDeLaPage.findIndex((c) => c._id === champ._id);
+                return (
+                  <CarteQuestion
+                    key={champ._id}
+                    champ={champ}
+                    numero={numeros.get(champ._id)}
+                    champs={champs}
+                    choisie={selection?.id === champ._id}
+                    premiere={position <= 0}
+                    derniere={position === questionsDeLaPage.length - 1}
+                    onChoisir={() => choisirChamp(champ)}
+                    onMonter={() => appliquer((e) => ({ fields: deplacerQuestion(e.fields, champ._id, -1) }))}
+                    onDescendre={() => appliquer((e) => ({ fields: deplacerQuestion(e.fields, champ._id, 1) }))}
+                    onDupliquer={() => dupliquerChamp(champ._id)}
+                    onSupprimer={() => supprimerQuestion(champ)}
+                  />
+                );
+              })}
+              {titre && !section.questions.length && (
+                <p className="px-1 text-sm text-slate-500">Aucune question dans cette section pour l&apos;instant.</p>
+              )}
+              {titre && <AjoutQuestion compact libelle="Question dans cette section" onAjouter={(type) => nouvelleQuestion(type, titre._id)} />}
             </div>
+          </section>
+        );
+      })}
+
+      <div className="flex flex-wrap items-center gap-2 border-t-2 border-dashed border-slate-300 pt-4 dark:border-slate-700">
+        {/* En bas de page : la question va dans la dernière section. */}
+        <AjoutQuestion onAjouter={(type) => nouvelleQuestion(type, sections[sections.length - 1]?.entete?._id || null)} />
+        <button type="button" onClick={nouvelleSection} className="btn-secondary px-3 py-2 text-sm">
+          <Heading2 className="h-4 w-4" aria-hidden="true" /> Section
+        </button>
+        <button type="button" onClick={nouvellePage} className="btn-secondary px-3 py-2 text-sm">
+          <Layers className="h-4 w-4" aria-hidden="true" /> Nouvelle page
+        </button>
+      </div>
+    </div>
+  );
+
+  /* La liste des pages : à gauche sur grand écran, en bandeau au-dessus. */
+  const listeDesPages = (
+    <nav aria-label="Pages du formulaire" className="lg:space-y-1">
+      <div className="flex gap-1 overflow-x-auto pb-1 lg:block lg:space-y-1 lg:overflow-visible lg:pb-0">
+        <button
+          type="button"
+          onClick={() => choisir({ type: "presentation" })}
+          className={`flex shrink-0 items-center gap-2 px-3 py-2 text-left text-sm font-bold lg:w-full ${
+            selection?.type === "presentation" ? "bg-black text-white" : "bg-white text-slate-900 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-100"
+          }`}
+        >
+          <BookOpen className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
+          Accueil et fin
+        </button>
+        {pages.map((p) => {
+          const info = infoDePage(editor.settings, p);
+          const nb = champs.filter((c) => numeroDePage(c) === p && !estSection(c)).length;
+          const nbSections = champs.filter((c) => numeroDePage(c) === p && estSection(c)).length;
+          const active = p === page && selection?.type !== "presentation";
+          const conditionnelle = p !== pages[0] && info.show_if?.rules?.length > 0;
+          return (
+            <button
+              key={p}
+              type="button"
+              onClick={() => { setPageActive(p); choisir({ type: "page", page: p }); }}
+              className={`flex shrink-0 items-center gap-2.5 px-3 py-2 text-left lg:w-full ${
+                active ? "bg-black text-white" : "bg-white text-slate-900 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+              }`}
+            >
+              <span className={`flex h-7 w-7 shrink-0 items-center justify-center text-sm font-bold ${active ? "bg-orange-500 text-black" : "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-white"}`}>{p}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block max-w-[9rem] truncate text-sm font-bold lg:max-w-none">{info.title || `Page ${p}`}</span>
+                <span className={`block text-xs ${active ? "text-slate-300" : "text-slate-500"}`}>
+                  {nb} question{nb > 1 ? "s" : ""}{nbSections ? ` · ${nbSections} section${nbSections > 1 ? "s" : ""}` : ""}
+                </span>
+              </span>
+              {conditionnelle && <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-label="Accès sous condition" />}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={nouvellePage}
+          className="flex shrink-0 items-center gap-2 border-2 border-dashed border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:border-black hover:text-black lg:w-full dark:border-slate-600 dark:text-slate-300"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" /> Nouvelle page
+        </button>
+      </div>
+      <p className="hidden pt-3 text-xs leading-relaxed text-slate-500 lg:block">
+        Une page de plus, c&apos;est un écran de plus. Pour regrouper des questions sur le même écran, ajoutez plutôt une <strong>section</strong>.
+      </p>
+    </nav>
+  );
+
+  return (
+    <form onSubmit={enregistrer} className="space-y-4">
+      {/* ════════ Barre du haut ════════ */}
+      <div
+        className="sticky z-30 -mx-4 -mt-5 border-b border-slate-300 bg-white px-4 py-3 lg:-mx-8 lg:-mt-7 lg:px-8 dark:border-slate-700 dark:bg-slate-950"
+        style={{ top: "var(--app-header-h, 0px)" }}
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={() => navigate("/formulaires")} className="icon-btn" title="Retour aux formulaires">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <div className="min-w-0 flex-1 basis-60">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {editor.id ? "Formulaire" : "Nouveau formulaire"}
+              {editor.slug && <span className="ml-2 font-mono normal-case tracking-normal">/f/{editor.slug}</span>}
+              {!editor.id && brouillonLe && (
+                <span className="ml-2 normal-case tracking-normal">
+                  · brouillon gardé à {new Date(brouillonLe).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
+            </p>
+            <input
+              aria-label="Titre du formulaire"
+              className="w-full border-0 border-b-2 border-transparent bg-transparent px-0 py-0.5 text-xl font-bold text-[#F16E00] outline-none placeholder:text-slate-400 hover:border-slate-300 focus:border-black dark:text-[#FF7900]"
+              placeholder="Titre du formulaire"
+              value={editor.title}
+              onChange={(e) => setEditor((p) => ({ ...p, title: e.target.value }))}
+            />
+          </div>
+          <div className="segment" role="group" aria-label="Statut">
+            {[["draft", "Brouillon"], ["active", "En ligne"]].map(([valeur, libelle]) => (
+              <button
+                key={valeur}
+                type="button"
+                onClick={() => setEditor((p) => ({ ...p, status: valeur }))}
+                className={`segment-bouton ${editor.status === valeur ? "segment-bouton-actif" : ""}`}
+              >
+                {valeur === "active" && <span className={`h-2 w-2 ${editor.status === "active" ? "bg-emerald-400" : "bg-slate-400"}`} />}
+                {libelle}
+              </button>
+            ))}
+          </div>
+          {editor.slug && (
+            <a href={`/f/${editor.slug}`} target="_blank" rel="noopener noreferrer" className="btn-secondary px-3 py-2 text-sm">
+              <Eye className="h-4 w-4" aria-hidden="true" /> Aperçu
+            </a>
           )}
-          {validationErrors.length > 0 && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-              <p className="font-medium mb-1">Corrigez les erreurs suivantes :</p>
-              <ul className="list-disc pl-5 space-y-0.5">
-                {validationErrors.map((err, i) => <li key={i}>{err.message}</li>)}
-              </ul>
-            </div>
+          <button type="submit" className="btn-primary px-4 py-2 text-sm" disabled={saving}>
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {saving ? "Enregistrement…" : editor.id ? "Enregistrer" : "Créer le formulaire"}
+          </button>
+        </div>
+      </div>
+
+      {/* ════════ Onglets ════════ */}
+      <div className="onglets flex overflow-x-auto" role="tablist">
+        {ONGLETS.map(({ id: oid, label, Icon }) => (
+          <button
+            key={oid}
+            type="button"
+            role="tab"
+            aria-selected={onglet === oid}
+            onClick={() => changerOnglet(oid)}
+            className={`onglet ${onglet === oid ? "onglet-actif" : ""}`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+            {oid === "construction" && <span className="text-xs font-semibold text-slate-500">{nbQuestions} q. · {pages.length} p.</span>}
+            {oid === "reponses" && editor.submissions_count > 0 && (
+              <span className="bg-black px-1.5 py-0.5 text-xs font-bold text-white">{editor.submissions_count}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {notice && (
+        <div className="flex items-center justify-between gap-2 border-l-4 border-orange-500 bg-orange-50 px-4 py-2.5 text-sm text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} className="text-sm font-bold underline">Fermer</button>
+        </div>
+      )}
+      {erreurs.length > 0 && (
+        <div className="border-l-4 border-red-700 bg-red-50 px-4 py-3 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">
+          <p className="mb-1 flex items-center gap-2 font-bold"><AlertCircle className="h-4 w-4" aria-hidden="true" /> À corriger avant d&apos;enregistrer</p>
+          <ul className="space-y-0.5">
+            {erreurs.map((err, i) => (
+              <li key={i}>
+                {err.cible
+                  ? <button type="button" onClick={() => allerA(err.cible)} className="text-left underline decoration-red-300 underline-offset-2 hover:decoration-red-700">{err.message}</button>
+                  : err.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* ════════ Construction ════════ */}
+      {onglet === "construction" && (
+        <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)_22rem] xl:grid-cols-[15rem_minmax(0,1fr)_24rem]">
+          <aside className="lg:sticky lg:top-[calc(var(--app-header-h,0px)+6rem)]">{listeDesPages}</aside>
+          <div className="min-w-0">{canevas}</div>
+          {grandEcran ? (
+            <aside className="sticky top-[calc(var(--app-header-h,0px)+6rem)] max-h-[calc(100vh-var(--app-header-h,0px)-7rem)] overflow-y-auto border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+              {panneau || (
+                <div className="flex flex-col items-center px-6 py-12 text-center text-slate-500">
+                  <MousePointerClick className="mb-3 h-8 w-8 text-slate-300" aria-hidden="true" />
+                  <p className="font-bold text-slate-700 dark:text-slate-200">Rien de sélectionné</p>
+                  <p className="mt-1 text-sm">Cliquez sur une question, une section ou l&apos;en-tête de la page pour la modifier ici.</p>
+                </div>
+              )}
+            </aside>
+          ) : panneau && createPortal(
+            <div className="fixed inset-0 z-[70] flex flex-col bg-black/40" onClick={() => setSelection(null)}>
+              <div
+                className="charte-orange mt-auto max-h-[88vh] overflow-y-auto bg-white dark:bg-slate-900"
+                onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+              >
+                {panneau}
+              </div>
+            </div>,
+            document.body
           )}
         </div>
       )}
 
-      {/* ════════ FORM META ════════ */}
-      <div className="px-4 sm:px-6 pt-3 flex-shrink-0">
-        <div className="card p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {/* Description */}
-            <div className="sm:col-span-2 space-y-3">
-              <div>
-                <label className="text-xs font-bold uppercase tracking-wide text-slate-500 block mb-1">Description (introduction)</label>
-                <RichTextEditor
-                  value={editor.description}
-                  onChange={val => setEditor(prev => ({ ...prev, description: val }))}
-                  placeholder="Texte d'introduction affiché en haut du formulaire…"
-                  minHeight={60}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Texte du bouton d'envoi</label>
-                  <input
-                    className="input mt-1 text-sm"
-                    placeholder="Envoyer"
-                    value={editor.settings?.submit_label || ""}
-                    onChange={e => setEditor(prev => ({ ...prev, settings: { ...prev.settings, submit_label: e.target.value } }))}
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500 block mb-1">Texte de fin (après envoi)</label>
-                  <RichTextEditor
-                    value={editor.settings?.success_message || ""}
-                    onChange={val => setEditor(prev => ({ ...prev, settings: { ...prev.settings, success_message: val } }))}
-                    placeholder="Merci, votre réponse a été enregistrée."
-                    minHeight={60}
-                  />
-                </div>
-              </div>
-            </div>
-            {/* Stats */}
-            <div className="flex flex-wrap sm:flex-col gap-2 text-xs text-slate-500 sm:justify-end">
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
-                <CheckSquare className="w-3.5 h-3.5" /> {realFieldsCount} champ{realFieldsCount !== 1 ? "s" : ""}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
-                <Layers className="w-3.5 h-3.5" /> {totalPages} page{totalPages !== 1 ? "s" : ""}
-              </span>
-              {editor.id && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
-                  <Users className="w-3.5 h-3.5" /> {editor.submissions_count} réponse{editor.submissions_count !== 1 ? "s" : ""}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ════════ TABS + CONTENT ════════ */}
-      <div className="flex-1 flex flex-col px-4 sm:px-6 pb-6 pt-3 min-h-0">
-        <div className="card overflow-hidden flex flex-col flex-1 min-h-0">
-          <TabBar active={activeTab} onChange={handleTabChange} submissionsCount={editor.submissions_count} />
-
-          {/* ── CHAMPS TAB ── */}
-          {activeTab === "champs" && (
-            <div className="flex flex-1 min-h-0 overflow-hidden" style={{ minHeight: "62vh" }}>
-
-              {/* ─── Left: field list ─── */}
-              <div className={`flex flex-col border-r border-slate-100 bg-slate-50/40 flex-shrink-0 ${selectedField ? "hidden md:flex w-64 xl:w-72" : "flex w-full md:w-64 xl:w-72"}`}>
-
-                {/* Page tabs */}
-                <div className="flex items-center gap-1 px-2 py-2 border-b border-slate-100 overflow-x-auto flex-shrink-0 bg-white">
-                  {pageNums.map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => {
-                        setActivePage(p);
-                        const first = editor.fields.find(f => Number(f.page || 1) === p);
-                        if (first) setSelectedFieldId(first._id);
-                      }}
-                      className={`flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                        effectiveActivePage === p
-                          ? "bg-orange-500 text-white shadow-sm"
-                          : "text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                      }`}
-                    >
-                      <Layers className="w-3 h-3" />
-                      Page {p}
-                      {effectiveActivePage === p && pageNums.length > 1 && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={e => { e.stopPropagation(); removePage(p); }}
-                          onKeyDown={e => e.key === "Enter" && removePage(p)}
-                          className="ml-0.5 rounded-full hover:bg-white/30 p-0.5 leading-none"
-                          title="Supprimer cette page"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                  <button type="button" onClick={addPage} title="Nouvelle page"
-                    className="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-orange-600 transition-colors ml-auto">
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* Fields */}
-                <div className="flex-1 overflow-y-auto p-2 space-y-1 min-h-0">
-                  {activePageFields.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-10 text-center">
-                      <Layers className="w-7 h-7 text-slate-200 mb-2" />
-                      <p className="text-xs text-slate-500">Aucun champ sur cette page</p>
-                    </div>
-                  ) : (
-                    editor.fields
-                      .map((field, idx) => ({ field, idx }))
-                      .filter(({ field }) => Number(field.page || 1) === effectiveActivePage)
-                      .map(({ field, idx }) => (
-                        <FieldCard
-                          key={field._id || idx}
-                          field={field}
-                          idx={idx}
-                          total={editor.fields.length}
-                          isSelected={selectedFieldId === field._id}
-                          canRemove={editor.fields.length > 1}
-                          isDragging={draggedFieldIndex === idx}
-                          onSelect={() => setSelectedFieldId(field._id)}
-                          onRemove={() => removeField(idx)}
-                          onDuplicate={() => duplicateField(idx)}
-                          onMoveUp={() => moveField(idx, idx - 1)}
-                          onMoveDown={() => moveField(idx, idx + 1)}
-                          onDragStart={() => setDraggedFieldIndex(idx)}
-                          onDrop={() => {
-                            if (draggedFieldIndex !== null) moveField(draggedFieldIndex, idx);
-                            setDraggedFieldIndex(null);
-                          }}
-                          onDragEnd={() => setDraggedFieldIndex(null)}
-                        />
-                      ))
-                  )}
-                </div>
-
-                {/* Add field */}
-                <div className="flex-shrink-0 p-2 border-t border-slate-100 bg-white">
-                  <div className="relative" ref={typePickerRef}>
-                    {showTypePicker && (
-                      <TypePickerPopover
-                        onAdd={type => addField(type, effectiveActivePage)}
-                        onClose={() => setShowTypePicker(false)}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowTypePicker(v => !v)}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-200 py-2.5 text-xs font-medium text-slate-500 hover:border-orange-300 hover:text-orange-600 hover:bg-orange-50/50 transition-all"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Ajouter un champ
-                      <ChevronDown className="w-3 h-3 ml-auto text-slate-500" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* ─── Right: field editor ─── */}
-              <div className={`flex-1 overflow-hidden flex flex-col min-h-0 ${selectedField ? "flex" : "hidden md:flex"}`}>
-                {selectedField ? (
-                  <>
-                    {/* Mobile back button */}
-                    <div className="md:hidden flex-shrink-0 flex items-center gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50">
-                      <button type="button"
-                        onClick={() => setSelectedFieldId(null)}
-                        className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 font-medium">
-                        <ArrowLeft className="w-3.5 h-3.5" /> Retour aux champs
-                      </button>
-                    </div>
-                    <div className="flex-1 overflow-y-auto min-h-0">
-                      <FieldEditor
-                        key={selectedField._id}
-                        field={selectedField}
-                        idx={selectedFieldIdx}
-                        totalPages={totalPages}
-                        otherFields={editor.fields.filter(f => f._id !== selectedField._id)}
-                        onUpdate={patch => updateField(selectedFieldIdx, patch)}
-                        onRemove={() => removeField(selectedFieldIdx)}
-                        onDuplicate={() => duplicateField(selectedFieldIdx)}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-500">
-                    <div className="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mb-4">
-                      <CheckSquare className="w-7 h-7 text-slate-300" />
-                    </div>
-                    <p className="font-medium text-slate-500 mb-1">Aucun champ sélectionné</p>
-                    <p className="text-sm max-w-xs">
-                      Cliquez sur un champ à gauche pour le modifier,<br/>
-                      ou ajoutez un nouveau champ.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
+      {onglet !== "construction" && (
+        <div className={onglet === "reponses" ? "" : "max-w-3xl"}>
+          {onglet === "apparence" && (
+            <FormBrandingPanel
+              settings={editor.settings}
+              title={editor.title}
+              description={editor.description}
+              onChange={(settings) => setEditor((p) => ({ ...p, settings }))}
+            />
           )}
-
-          {/* ── OTHER TABS ── */}
-          {activeTab !== "champs" && (
-            <div className="p-4 sm:p-5 overflow-y-auto flex-1">
-              {activeTab === "apparence" && (
-                <FormBrandingPanel
-                  settings={editor.settings}
-                  title={editor.title}
-                  description={editor.description}
-                  onChange={settings => setEditor(prev => ({ ...prev, settings }))}
-                />
-              )}
-              {activeTab === "settings" && (
-                <FormSettingsPanel
-                  settings={editor.settings}
-                  onChange={settings => setEditor(prev => ({ ...prev, settings }))}
-                />
-              )}
-              {activeTab === "reponses" && (
-                editor.id ? (
-                  <FormSubmissionsPanel
-                    formFields={editor.fields}
-                    submissions={submissions}
-                    submissionsLoading={submissionsLoading}
-                    exportingFormat={exportingFormat}
-                    onExport={handleExport}
-                    onDeleteSubmission={handleDeleteSubmission}
-                  />
-                ) : (
-                  <div className="text-center py-12 text-slate-500">
-                    <BarChart3 className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                    <p className="text-sm">Sauvegardez d&apos;abord le formulaire pour voir les réponses.</p>
-                  </div>
-                )
-              )}
-            </div>
+          {onglet === "settings" && (
+            <FormSettingsPanel settings={editor.settings} onChange={(settings) => setEditor((p) => ({ ...p, settings }))} />
           )}
+          {onglet === "reponses" && (editor.id ? (
+            <FormSubmissionsPanel
+              formFields={champs}
+              submissions={submissions}
+              submissionsLoading={submissionsLoading}
+              exportingFormat={exportingFormat}
+              onExport={exporter}
+              onDeleteSubmission={supprimerReponse}
+            />
+          ) : (
+            <div className="border-2 border-dashed border-slate-300 py-12 text-center text-slate-500">
+              <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300" aria-hidden="true" />
+              <p className="text-sm">Créez d&apos;abord le formulaire pour recevoir des réponses.</p>
+            </div>
+          ))}
         </div>
-      </div>
+      )}
     </form>
   );
 }
