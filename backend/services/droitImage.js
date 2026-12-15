@@ -27,14 +27,16 @@ const { IDENTITE } = require("../config/identite");
  * texte est une adaptation raisonnée, pas un avis juridique.
  */
 
-const TEXTE_VERSION = "2026-12-v2";
-const BENEFICIAIRE = "l’Orange Digital Center Sénégal, porté par la Sonatel";
+/* v3 : texte revu par l'ODC (décembre 2026) — bénéficiaires : l'ODC et les
+   entités du groupe Orange, sans les partenaires ; adresse d'exercice des
+   droits : celle de l'ODC. */
+const TEXTE_VERSION = "2026-12-v3";
+const BENEFICIAIRE = "Orange Digital Center Sénégal, porté par SONATEL";
 const BENEFICIAIRE_COURT = "l’ODC";
 const DUREE_ANS = 5;
-/* L'adresse où exercer ses droits. Par défaut, le contact déclaré par la
-   plateforme (mentions légales) ; à remplacer, sans toucher au code, par la
-   variable DROIT_IMAGE_CONTACT. */
-const CONTACT_DONNEES = String(process.env.DROIT_IMAGE_CONTACT || IDENTITE.contact).trim();
+/* L'adresse où exercer ses droits : celle de l'ODC. Elle peut être changée
+   sans toucher au code par la variable DROIT_IMAGE_CONTACT. */
+const CONTACT_DONNEES = String(process.env.DROIT_IMAGE_CONTACT || "orangedigitalcenter@orange-sonatel.com").trim();
 
 /* « Pour quelqu'un d'autre » : la personne qui signe dit à quel titre elle
    représente la personne concernée. */
@@ -98,14 +100,13 @@ function texteAutorisation(d) {
     ? `Les photographies, vidéos et/ou enregistrements réalisés lors des activités et événements organisés par ou avec ${BENEFICIAIRE_COURT} pendant la durée de la présente autorisation`
     : `Les photographies, vidéos et/ou enregistrements réalisés lors de l’événement « ${evenement} »${quand}, organisé par ou avec ${BENEFICIAIRE_COURT},`;
   const depart = generique ? "la date de signature" : "la date de l’événement";
-  const partenaires = generique ? "les partenaires de ses activités" : "les partenaires de l’événement";
 
   const blocs = [];
   blocs.push({
     type: "paragraphe",
     texte: majeur
-      ? `Je soussigné(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`
-      : `Je soussigné(e) ${representant}, agissant en qualité ${de(lien)} ${de(personne)}${lien.startsWith("représentant") ? "" : ", que je représente légalement"}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`,
+      ? `Je soussigné(e) ${personne}, autorise par la présente ${BENEFICIAIRE}, ainsi que les entités du groupe Orange :`
+      : `Je soussigné(e) ${representant}, agissant en qualité ${de(lien)} ${de(personne)}${lien.startsWith("représentant") ? "" : ", que je représente légalement"}, autorise par la présente ${BENEFICIAIRE}, ainsi que les entités du groupe Orange :`,
   });
   /* Comme la lettre d'origine : la photo, la vidéo et la voix, ensemble. */
   blocs.push({
@@ -131,7 +132,7 @@ function texteAutorisation(d) {
   blocs.push({ type: "intertitre", texte: "Moyens de diffusion" });
   blocs.push({
     type: "paragraphe",
-    texte: `${majeur ? "Mon image et/ou ma voix pourront" : "L’image et/ou la voix de la personne que je représente pourront"} être diffusées notamment sur : les sites internet et les réseaux sociaux de ${BENEFICIAIRE_COURT}, de la Sonatel et du groupe Orange ; les supports de communication imprimés ou numériques (affiches, brochures, rapports d’activité, présentations) ; la presse, la télévision et la radio, dans le cadre de reportages ou de communiqués consacrés aux activités de ${BENEFICIAIRE_COURT} ; les supports de communication interne.`,
+    texte: `${majeur ? "Mon image et/ou ma voix pourront" : "L’image et/ou la voix de la personne que je représente pourront"} être diffusées notamment sur : les sites internet et les réseaux sociaux de Orange Digital Center, de SONATEL et du groupe Orange ; les supports de communication imprimés ou numériques (affiches, brochures, rapports d’activité, présentations) ; la presse, la télévision et la radio, dans le cadre de reportages ou de communiqués consacrés aux activités de ${BENEFICIAIRE_COURT} ; les supports de communication interne.`,
   });
 
   blocs.push({ type: "intertitre", texte: "Respect de l’image et de la personne" });
@@ -234,7 +235,7 @@ function pdfAutorisation(d) {
     ligne("Numéro de téléphone", texte(d.telephone, 40));
 
     doc.moveDown(0.6);
-    doc.font("Helvetica-Bold").fontSize(10.5).text("À l’attention de l’Orange Digital Center Sénégal (Sonatel)", gauche, doc.y, { width: largeur });
+    doc.font("Helvetica-Bold").fontSize(10.5).text("À l’attention d’Orange Digital Center Sénégal (SONATEL)", gauche, doc.y, { width: largeur });
     doc.moveDown(0.6);
     doc.font("Helvetica-Bold").fontSize(12).fillColor(ORANGE)
       .text(majeur ? "Objet : Autorisation d’utilisation de mon image" : "Objet : Autorisation d’utilisation de l’image d’une personne que je représente", { width: largeur });
