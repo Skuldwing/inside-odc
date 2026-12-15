@@ -5,8 +5,6 @@ const authMiddleware = require("../middleware/auth.middleware");
 const requireAdmin = require("../middleware/role.middleware");
 const requireTeamOdc = require("../middleware/teamOdc.middleware");
 const { logAudit } = require("../services/audit");
-const { sendEmail } = require("../services/mail");
-const { composerEmail } = require("./emailTemplates.routes");
 const { droitImagePret } = require("../migrations/droitImage");
 const {
   TEXTE_VERSION, LIENS_REPRESENTANT, EVENEMENT_GENERIQUE, texteAutorisation, signatureValide, nouvelleReference, nouveauJeton,
@@ -59,7 +57,6 @@ router.use("/public", limiteLecture);
 const JOURS_TELECHARGEMENT = 7;
 
 const champ = (v, max = 200) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function evenementPublic(a) {
   return {
@@ -127,9 +124,6 @@ router.post("/public/texte", limiteEnvoi, async (req, res) => {
       generique: ev.generique,
       evenement: ev.evenement,
       evenement_date: ev.evenement_date,
-      autorise_photo: Boolean(b.autorise_photo),
-      autorise_video: Boolean(b.autorise_video),
-      autorise_voix: Boolean(b.autorise_voix),
     }),
   });
 });
@@ -145,28 +139,28 @@ router.post("/public", limiteEnvoi, async (req, res) => {
       nom: champ(b.nom, 80),
       prenom: champ(b.prenom, 80),
       telephone: champ(b.telephone, 40),
-      email: champ(b.email, 120).toLowerCase(),
+      /* Les champs de la lettre d'origine, et eux seuls : pas d'e-mail. */
+      email: "",
       adresse: champ(b.adresse, 200),
       representant_nom: majeur ? "" : champ(b.representant_nom, 80),
       representant_prenom: majeur ? "" : champ(b.representant_prenom, 80),
       representant_lien: majeur ? "" : champ(b.representant_lien, 40),
-      autorise_photo: Boolean(b.autorise_photo),
-      autorise_video: Boolean(b.autorise_video),
-      autorise_voix: Boolean(b.autorise_voix),
+      /* Comme la lettre : photo, vidéo et voix ensemble. */
+      autorise_photo: true,
+      autorise_video: true,
+      autorise_voix: true,
       fait_a: champ(b.fait_a, 80),
       ...(await evenementDemande(b)),
     };
 
     const manque = [];
     if (!d.evenement) manque.push("l'événement");
-    if (!d.nom || !d.prenom) manque.push(majeur ? "vos nom et prénom" : "les nom et prénom de l'enfant");
-    if (!majeur && (!d.representant_nom || !d.representant_prenom)) manque.push("vos nom et prénom (représentant légal)");
-    if (!majeur && !LIENS_REPRESENTANT.includes(d.representant_lien)) manque.push("votre lien avec l'enfant");
+    if (!d.nom || !d.prenom) manque.push(majeur ? "vos nom et prénom" : "les nom et prénom de la personne concernée");
+    if (!majeur && (!d.representant_nom || !d.representant_prenom)) manque.push("vos nom et prénom");
+    if (!majeur && !LIENS_REPRESENTANT.includes(d.representant_lien)) manque.push("à quel titre vous la représentez");
+    if (!d.adresse) manque.push("l'adresse complète");
     if (!d.telephone || d.telephone.replace(/\D/g, "").length < 7) manque.push("un numéro de téléphone");
-    if (d.email && !EMAIL.test(d.email)) manque.push("une adresse e-mail valide (ou aucune)");
-    if (!d.autorise_photo && !d.autorise_video && !d.autorise_voix) manque.push("au moins une autorisation (photo, vidéo ou voix)");
     if (!d.fait_a) manque.push("le lieu de signature");
-    if (b.accepte !== true) manque.push("votre accord sur le texte");
     if (manque.length) return res.status(400).json({ error: `Il manque ${manque.join(", ")}.` });
 
     const signature = signatureValide(b.signature);
@@ -182,12 +176,11 @@ router.post("/public", limiteEnvoi, async (req, res) => {
     }
     const pdf = await pdfAutorisation({ ...d, reference, signature, signe_le: signeLe });
 
-    const { rows } = await pool.query(
+    await pool.query(
       `INSERT INTO droits_image (reference, jeton, activity_id, evenement, evenement_date, majeur, nom, prenom, telephone, email,
          adresse, representant_nom, representant_prenom, representant_lien, autorise_photo, autorise_video, autorise_voix,
          fait_a, signature_png, texte_version, pdf, ip, user_agent, signe_le, generique)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
-       RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
       [reference, jeton, d.activity_id, d.evenement, d.evenement_date, majeur, nomPropre(d.nom), prenomPropre(d.prenom),
         d.telephone, d.email || null, d.adresse || null, d.representant_nom ? nomPropre(d.representant_nom) : null,
         d.representant_prenom ? prenomPropre(d.representant_prenom) : null, d.representant_lien || null,
@@ -195,35 +188,7 @@ router.post("/public", limiteEnvoi, async (req, res) => {
         req.ip || null, String(req.headers["user-agent"] || "").slice(0, 300) || null, signeLe, d.generique]
     );
 
-    /* La copie par e-mail : un plus, jamais une condition. Un envoi qui
-       échoue n'annule pas la signature. */
-    let copie = false;
-    if (d.email) {
-      try {
-        const qui = majeur ? prenomPropre(d.prenom) : prenomPropre(d.representant_prenom);
-        const html = composerEmail({
-          apercu: `Votre autorisation de droit à l'image — ${d.evenement}`,
-          body_html: `<p style="margin:0 0 12px">Bonjour ${qui.replace(/[<>&"]/g, "")},</p>
-<p style="margin:0 0 12px">Vous trouverez en pièce jointe ${majeur ? "votre autorisation" : "l'autorisation parentale"} d'utilisation de l'image signée pour l'événement « ${d.evenement.replace(/[<>&"]/g, "")} ».</p>
-<p style="margin:0 0 12px">Référence : <strong>${reference}</strong>. Gardez ce message : il vous permet de demander à tout moment l'accès à vos données ou le retrait de votre autorisation.</p>`,
-        });
-        const envoi = await sendEmail({
-          toEmail: d.email,
-          toName: `${prenomPropre(majeur ? d.prenom : d.representant_prenom)} ${nomPropre(majeur ? d.nom : d.representant_nom)}`,
-          subject: `Votre autorisation de droit à l'image — ${d.evenement}`.slice(0, 150),
-          html,
-          attachments: [{ filename: `autorisation-droit-image-${reference}.pdf`, content: pdf, contentType: "application/pdf" }],
-        });
-        /* sendEmail rend le nom du service utilisé, « aucun » si aucun
-           n'est configuré, et lève une erreur en cas d'échec. */
-        copie = Boolean(envoi) && envoi !== "aucun";
-        if (copie) await pool.query("UPDATE droits_image SET copie_envoyee = TRUE WHERE id = $1", [rows[0].id]);
-      } catch (e) {
-        console.error("[DROIT IMAGE] copie e-mail :", e.message);
-      }
-    }
-
-    res.status(201).json({ reference, jeton, copie_envoyee: copie });
+    res.status(201).json({ reference, jeton });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "L'enregistrement a échoué. Réessayez dans un instant." });
