@@ -31,6 +31,7 @@ export default function Layout() {
     ["/campagnes", "Campagnes"],
     ["/utilisateurs", "Utilisateurs"],
     ["/formulaires", "Formulaires"],
+    ["/droits-image", "Droit à l'image"],
     ["/vote", "Vote / Jury"],
     ["/fiabilite", "Fiabilité"],
     ["/audit", "Journaux d'audit"],

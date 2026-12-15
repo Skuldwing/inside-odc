@@ -15,6 +15,7 @@ import {
   Sparkles,
   Wallet,
   Activity,
+  Camera,
 } from "lucide-react";
 
 /**
@@ -73,6 +74,8 @@ export const NAVIGATION = [
         titre: "Animation",
         items: [
           { name: "Formulaires", icon: FileText, path: "/formulaires", matchPrefix: true, roles: ["admin"] },
+          /* Admins et équipe ODC : on affiche le QR code aux événements. */
+          { name: "Droit à l'image", icon: Camera, path: "/droits-image", matchPrefix: true, teamOnly: true },
           { name: "Campagnes", icon: MessageSquare, path: "/campagnes", matchPrefix: true, roles: ["admin"] },
           { name: "Vote / Jury", icon: Award, path: "/vote", matchPrefix: true, roles: ["admin"] },
         ],

@@ -45,6 +45,8 @@ const CMXalette = lazy(() => import("./pages/CMXalette"));
 const GOTO27 = lazy(() => import("./pages/GOTO27"));
 const ActivityDetail = lazy(() => import("./pages/ActivityDetail"));
 const ParticipantProfile = lazy(() => import("./pages/ParticipantProfile"));
+const DroitImage = lazy(() => import("./pages/DroitImage"));
+const DroitsImage = lazy(() => import("./pages/DroitsImage"));
 
 /* La racine et les adresses inconnues : une personne connectee arrive sur
    son tableau de bord, un visiteur sur l'ecran de connexion. Il n'y a plus de
@@ -73,6 +75,16 @@ export default function App() {
       {/* ===== PUBLIC ===== */}
       <Route path="/login" element={<Login />} />
       <Route path="/set-password" element={<SetPassword />} />
+      {/* Droit à l'image : public, sans compte — on signe sur son téléphone
+          en scannant le QR code affiché à l'événement. */}
+      <Route
+        path="/droit-image"
+        element={
+          <Suspense fallback={<PageLoader />}>
+            <DroitImage />
+          </Suspense>
+        }
+      />
       <Route
         path="/f/:slug"
         element={
@@ -220,6 +232,16 @@ export default function App() {
         />
 
         {/* ===== ESPACE EQUIPE ODC ===== */}
+        <Route
+          path="droits-image"
+          element={
+            <TeamOdcRoute>
+              <Suspense fallback={<PageLoader />}>
+                <DroitsImage />
+              </Suspense>
+            </TeamOdcRoute>
+          }
+        />
         <Route
           path="mbootay"
           element={
