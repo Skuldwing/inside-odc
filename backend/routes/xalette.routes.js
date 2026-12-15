@@ -69,6 +69,19 @@ async function ensureSchema() {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
+      await pool.query(`CREATE TABLE IF NOT EXISTS xalette_archive_folders (
+        id SERIAL PRIMARY KEY, name TEXT NOT NULL, emoji TEXT NOT NULL DEFAULT '📁',
+        color TEXT NOT NULL DEFAULT 'pink', event_date DATE,
+        uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS xalette_archive_items (
+        id SERIAL PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES xalette_archive_folders(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('file','text')), title TEXT NOT NULL,
+        body TEXT, filename TEXT, mime_type TEXT, file_size BIGINT, file_data BYTEA,
+        uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
     })().catch((error) => {
       schemaPromise = null;
       throw error;
@@ -83,6 +96,69 @@ router.use((req, res, next) => {
     console.error("[XALLETTE PRESENTATIONS SCHEMA]", error);
     res.status(500).json({ error: "La bibliothèque PowerPoint est indisponible." });
   });
+});
+
+router.get('/archive/folders', async (_req, res) => {
+  try {
+    const result = await pool.query(`SELECT f.*, COUNT(i.id)::int AS item_count FROM xalette_archive_folders f LEFT JOIN xalette_archive_items i ON i.folder_id=f.id GROUP BY f.id ORDER BY f.event_date DESC NULLS LAST, f.created_at DESC`);
+    res.json(result.rows);
+  } catch (error) { console.error('[XALLETTE ARCHIVE FOLDERS]', error); res.status(500).json({ error: "Impossible de charger les dossiers." }); }
+});
+router.post('/archive/folders', async (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0, 180);
+  if (!name) return res.status(400).json({ error: 'Donne un nom au dossier.' });
+  try {
+    const result = await pool.query(`INSERT INTO xalette_archive_folders (name,emoji,color,event_date,uploaded_by) VALUES ($1,$2,$3,$4,$5) RETURNING *, 0::int AS item_count`, [name, String(req.body.emoji || '📁').slice(0,8), String(req.body.color || 'pink').slice(0,20), req.body.event_date || null, req.user.id]);
+    res.status(201).json(result.rows[0]);
+  } catch (error) { console.error('[XALLETTE ARCHIVE CREATE]', error); res.status(500).json({ error: "Impossible de créer le dossier." }); }
+});
+router.patch('/archive/folders/:id', async (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0,180);
+  if (!name) return res.status(400).json({ error: 'Le nom du dossier est obligatoire.' });
+  try {
+    const result = await pool.query(`UPDATE xalette_archive_folders SET name=$1, emoji=$2, color=$3, event_date=$4, updated_at=NOW() WHERE id=$5 RETURNING *`, [name, String(req.body.emoji || '📁').slice(0,8), String(req.body.color || 'pink').slice(0,20), req.body.event_date || null, req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Dossier introuvable.' });
+    res.json(result.rows[0]);
+  } catch (error) { console.error('[XALLETTE ARCHIVE UPDATE]', error); res.status(500).json({ error: "Impossible de modifier le dossier." }); }
+});
+router.delete('/archive/folders/:id', async (req, res) => {
+  try { const result = await pool.query('DELETE FROM xalette_archive_folders WHERE id=$1', [req.params.id]); if (!result.rowCount) return res.status(404).json({ error: 'Dossier introuvable.' }); res.status(204).end(); }
+  catch (error) { console.error('[XALLETTE ARCHIVE DELETE]', error); res.status(500).json({ error: "Impossible de supprimer le dossier." }); }
+});
+router.get('/archive/folders/:id/items', async (req, res) => {
+  try { const result = await pool.query(`SELECT id,folder_id,kind,title,body,filename,mime_type,file_size,created_at,updated_at FROM xalette_archive_items WHERE folder_id=$1 ORDER BY created_at DESC,id DESC`, [req.params.id]); res.json(result.rows); }
+  catch (error) { console.error('[XALLETTE ARCHIVE ITEMS]', error); res.status(500).json({ error: "Impossible de charger les éléments." }); }
+});
+const archiveUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_CONTENT_SIZE }, fileFilter: (_req,file,cb) => {
+  const ok = /^(image\/|video\/|application\/(pdf|msword|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation))$)/i.test(file.mimetype || '');
+  cb(ok ? null : Object.assign(new Error('Formats acceptés : images, vidéos, PDF, Word ou PowerPoint.'), { status: 400 }), ok);
+} });
+function receiveArchiveFile(req,res,next) { archiveUpload.single('file')(req,res,(error) => { if (!error) return next(); return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Le fichier dépasse 25 Mo.' : error.message || 'Fichier invalide.' }); }); }
+router.post('/archive/folders/:id/items/file', receiveArchiveFile, async (req,res) => {
+  if (!req.file) return res.status(400).json({ error: 'Choisis un fichier.' });
+  const title = String(req.body.title || req.file.originalname).trim().slice(0,180);
+  try { const result = await pool.query(`INSERT INTO xalette_archive_items (folder_id,kind,title,filename,mime_type,file_size,file_data,uploaded_by) SELECT $1,'file',$2,$3,$4,$5,$6,$7 WHERE EXISTS(SELECT 1 FROM xalette_archive_folders WHERE id=$1) RETURNING id,folder_id,kind,title,filename,mime_type,file_size,created_at,updated_at`, [req.params.id,title,path.basename(req.file.originalname || 'fichier'),req.file.mimetype,req.file.size,req.file.buffer,req.user.id]); if (!result.rowCount) return res.status(404).json({ error: 'Dossier introuvable.' }); res.status(201).json(result.rows[0]); }
+  catch (error) { console.error('[XALLETTE ARCHIVE FILE]',error); res.status(500).json({ error: "Impossible d'enregistrer le fichier." }); }
+});
+router.post('/archive/folders/:id/items/text', async (req,res) => {
+  const title=String(req.body.title||'').trim().slice(0,180), body=String(req.body.body||'').trim().slice(0,50000);
+  if(!title||!body) return res.status(400).json({error:'Ajoute un titre et un texte.'});
+  try { const result=await pool.query(`INSERT INTO xalette_archive_items(folder_id,kind,title,body,uploaded_by) SELECT $1,'text',$2,$3,$4 WHERE EXISTS(SELECT 1 FROM xalette_archive_folders WHERE id=$1) RETURNING id,folder_id,kind,title,body,created_at,updated_at`,[req.params.id,title,body,req.user.id]); if(!result.rowCount) return res.status(404).json({error:'Dossier introuvable.'}); res.status(201).json(result.rows[0]); }
+  catch(error){console.error('[XALLETTE ARCHIVE TEXT]',error);res.status(500).json({error:"Impossible d'enregistrer le texte."});}
+});
+router.patch('/archive/items/:id', async (req,res) => {
+  const title=String(req.body.title||'').trim().slice(0,180), body=String(req.body.body||'').slice(0,50000);
+  if(!title) return res.status(400).json({error:'Le titre est obligatoire.'});
+  try { const result=await pool.query(`UPDATE xalette_archive_items SET title=$1, body=CASE WHEN kind='text' THEN $2 ELSE body END, updated_at=NOW() WHERE id=$3 RETURNING id,folder_id,kind,title,body,filename,mime_type,file_size,created_at,updated_at`,[title,body,req.params.id]); if(!result.rowCount) return res.status(404).json({error:'Élément introuvable.'}); res.json(result.rows[0]); }
+  catch(error){console.error('[XALLETTE ARCHIVE ITEM UPDATE]',error);res.status(500).json({error:"Impossible de modifier l'élément."});}
+});
+router.delete('/archive/items/:id', async (req,res) => {
+  try { const result=await pool.query('DELETE FROM xalette_archive_items WHERE id=$1',[req.params.id]); if(!result.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.status(204).end(); }
+  catch(error){console.error('[XALLETTE ARCHIVE ITEM DELETE]',error);res.status(500).json({error:"Impossible de supprimer l'élément."});}
+});
+router.get('/archive/items/:id/download', async (req,res) => {
+  try { const result=await pool.query("SELECT filename,mime_type,file_data FROM xalette_archive_items WHERE id=$1 AND kind='file'",[req.params.id]); if(!result.rowCount)return res.status(404).json({error:'Fichier introuvable.'}); const file=result.rows[0];res.setHeader('Content-Type',file.mime_type||'application/octet-stream');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','private, no-store');res.attachment(file.filename);res.send(file.file_data); }
+  catch(error){console.error('[XALLETTE ARCHIVE DOWNLOAD]',error);res.status(500).json({error:'Téléchargement impossible.'});}
 });
 
 function receivePowerPoint(req, res, next) {

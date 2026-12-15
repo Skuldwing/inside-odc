@@ -225,6 +225,14 @@ export default function CMXalette() {
   const [contentsLoading, setContentsLoading] = useState(true);
   const [contentsError, setContentsError] = useState("");
   const [uploadingContent, setUploadingContent] = useState(false);
+  const [archiveFolders, setArchiveFolders] = useState([]);
+  const [archiveFolderId, setArchiveFolderId] = useState(null);
+  const [archiveItems, setArchiveItems] = useState([]);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const [archiveTitle, setArchiveTitle] = useState("");
+  const [archiveBody, setArchiveBody] = useState("");
+  const [archiveFile, setArchiveFile] = useState(null);
   const [presentationsLoading, setPresentationsLoading] = useState(true);
   const [presentationsError, setPresentationsError] = useState("");
   const [presentationModalOpen, setPresentationModalOpen] = useState(false);
@@ -256,6 +264,24 @@ export default function CMXalette() {
       .finally(() => { if (active) setPresentationsLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/xalette/archive/folders").then(({ data }) => { if (active) setArchiveFolders(data || []); })
+      .catch((error) => { if (active) setArchiveError(error?.response?.data?.error || "Impossible de charger les dossiers."); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!archiveFolderId) { setArchiveItems([]); return undefined; }
+    let active = true;
+    setArchiveLoading(true);
+    api.get(`/xalette/archive/folders/${archiveFolderId}/items`)
+      .then(({ data }) => { if (active) setArchiveItems(data || []); })
+      .catch((error) => { if (active) setArchiveError(error?.response?.data?.error || "Impossible de charger ce dossier."); })
+      .finally(() => { if (active) setArchiveLoading(false); });
+    return () => { active = false; };
+  }, [archiveFolderId]);
 
   useEffect(() => {
     let active = true;
@@ -476,6 +502,80 @@ export default function CMXalette() {
     }
   };
 
+  const createArchiveFolder = async () => {
+    const name = window.prompt("Nom de l’événement ou du dossier");
+    if (!name?.trim()) return;
+    setArchiveError("");
+    try {
+      const { data } = await api.post("/xalette/archive/folders", { name: name.trim(), emoji: "📁", color: "pink", event_date: new Date().toISOString().slice(0, 10) });
+      setArchiveFolders((current) => [data, ...current]);
+      setArchiveFolderId(data.id);
+    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible de créer le dossier."); }
+  };
+
+  const renameArchiveFolder = async (folder) => {
+    const name = window.prompt("Modifier le nom du dossier", folder.name);
+    if (!name?.trim() || name.trim() === folder.name) return;
+    try {
+      const { data } = await api.patch(`/xalette/archive/folders/${folder.id}`, { ...folder, name: name.trim() });
+      setArchiveFolders((current) => current.map((item) => item.id === folder.id ? { ...item, ...data } : item));
+    } catch (error) { setArchiveError(error?.response?.data?.error || "La modification a échoué."); }
+  };
+
+  const deleteArchiveFolder = async (folder) => {
+    if (!window.confirm(`Supprimer « ${folder.name} » et tout son contenu ?`)) return;
+    try {
+      await api.delete(`/xalette/archive/folders/${folder.id}`);
+      setArchiveFolders((current) => current.filter((item) => item.id !== folder.id));
+      if (archiveFolderId === folder.id) setArchiveFolderId(null);
+    } catch (error) { setArchiveError(error?.response?.data?.error || "La suppression a échoué."); }
+  };
+
+  const saveArchiveText = async (event) => {
+    event.preventDefault();
+    if (!archiveFolderId || !archiveTitle.trim() || !archiveBody.trim()) return;
+    try {
+      const { data } = await api.post(`/xalette/archive/folders/${archiveFolderId}/items/text`, { title: archiveTitle.trim(), body: archiveBody.trim() });
+      setArchiveItems((current) => [data, ...current]); setArchiveFolders((current) => current.map((f) => f.id === archiveFolderId ? { ...f, item_count: Number(f.item_count || 0) + 1 } : f));
+      setArchiveTitle(""); setArchiveBody(""); setArchiveError("");
+    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible d’enregistrer le texte."); }
+  };
+
+  const uploadArchiveFile = async (event) => {
+    event.preventDefault();
+    if (!archiveFolderId || !archiveFile) return;
+    const formData = new FormData(); formData.append("file", archiveFile); formData.append("title", archiveFile.name.replace(/\.[^.]+$/, ""));
+    try {
+      const { data } = await api.post(`/xalette/archive/folders/${archiveFolderId}/items/file`, formData, { headers: { "Content-Type": "multipart/form-data" } });
+      setArchiveItems((current) => [data, ...current]); setArchiveFolders((current) => current.map((f) => f.id === archiveFolderId ? { ...f, item_count: Number(f.item_count || 0) + 1 } : f));
+      setArchiveFile(null); event.target.reset(); setArchiveError("");
+    } catch (error) { setArchiveError(error?.response?.data?.error || "Impossible d’ajouter ce fichier."); }
+  };
+
+  const editArchiveItem = async (item) => {
+    const title = window.prompt("Modifier le titre", item.title);
+    if (!title?.trim()) return;
+    const body = item.kind === "text" ? window.prompt("Modifier le texte", item.body || "") : item.body;
+    if (item.kind === "text" && body === null) return;
+    try {
+      const { data } = await api.patch(`/xalette/archive/items/${item.id}`, { title: title.trim(), body });
+      setArchiveItems((current) => current.map((entry) => entry.id === item.id ? data : entry));
+    } catch (error) { setArchiveError(error?.response?.data?.error || "La modification a échoué."); }
+  };
+
+  const deleteArchiveItem = async (item) => {
+    if (!window.confirm(`Supprimer « ${item.title} » ?`)) return;
+    try {
+      await api.delete(`/xalette/archive/items/${item.id}`); setArchiveItems((current) => current.filter((entry) => entry.id !== item.id));
+      setArchiveFolders((current) => current.map((f) => f.id === item.folder_id ? { ...f, item_count: Math.max(0, Number(f.item_count || 0) - 1) } : f));
+    } catch (error) { setArchiveError(error?.response?.data?.error || "La suppression a échoué."); }
+  };
+
+  const downloadArchiveItem = async (item) => {
+    try { const { data } = await api.get(`/xalette/archive/items/${item.id}/download`, { responseType: "blob" }); const url = URL.createObjectURL(data); const link = document.createElement("a"); link.href = url; link.download = item.filename || item.title; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    catch (error) { setArchiveError(error?.response?.data?.error || "Le téléchargement a échoué."); }
+  };
+
   const openNewPost = (date = weekDate) => {
     setEditingPostId(null);
     setDraft({ title: "", date: dateInputValue(date), time: "10:00", platform: "Instagram", type: "Image", status: "À préparer" });
@@ -565,7 +665,32 @@ export default function CMXalette() {
           <section className="relative overflow-hidden rounded-3xl border-2 border-rose-300 bg-gradient-to-br from-red-100 via-rose-50 to-pink-100 p-5 shadow-lg shadow-rose-200/50" aria-label="Coin créatif de la community manager"><div className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-red-300/40 blur-2xl"/><div className="relative"><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-red-700">♡ Coin créatif de la CM ♡</p><h3 className="mt-1 text-xl font-black text-red-950">Ta dose d’inspiration</h3><p className="mt-1 text-sm text-rose-800">Des motivations, astuces et défis pour faire rayonner ta communauté.</p><div className="mt-4 space-y-3">{["Chaque idée peut devenir une belle conversation.", "Ta créativité donne une voix à la communauté.", "Un message sincère peut faire toute la différence.", "Tu fais grandir la communauté, une publication à la fois."].map((motivation, index) => <article key={motivation} className={`cm-motivation rounded-2xl border border-rose-200 bg-white/95 p-3 shadow-sm transition hover:-translate-y-1 hover:scale-[1.02] ${index % 2 ? "text-red-800" : "text-rose-700"}`} style={{ animationDelay: `${index * 180}ms` }}><div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-rose-400 text-white shadow">{index === 0 ? "✦" : index === 1 ? "♡" : index === 2 ? "✿" : "★"}</span><p className="text-sm font-bold leading-relaxed">{motivation}</p></div></article>)}</div><div className="mt-4 grid gap-3 sm:grid-cols-2"><article className="rounded-2xl border border-red-200 bg-red-50 p-3"><p className="text-xs font-extrabold uppercase tracking-wider text-red-700">Astuce CM 💬</p><p className="mt-1 text-sm font-semibold text-red-950">Pose une question simple pour inviter aux commentaires.</p></article><article className="rounded-2xl border border-rose-200 bg-pink-50 p-3"><p className="text-xs font-extrabold uppercase tracking-wider text-rose-700">Mini défi ❤️</p><p className="mt-1 text-sm font-semibold text-red-950">Réponds avec attention aux premiers commentaires du jour.</p></article></div><button type="button" onClick={() => setMotivationIndex((index) => index + 1)} className="mt-4 rounded-full bg-gradient-to-r from-red-600 to-rose-500 px-4 py-2 text-xs font-extrabold text-white shadow-md transition hover:scale-105 hover:shadow-lg">Encore une dose de motivation ✨</button></div></section>
         </section>
       ) : activeSection === "archives" ? (
-        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5" aria-label="Archives des publications"><div><p className="text-xs font-extrabold uppercase tracking-wider text-orange-700">Historique</p><h2 className="mt-1 text-2xl font-black text-slate-900">Archives</h2><p className="mt-1 text-sm text-slate-600">Publications déjà publiées dans ton calendrier.</p></div>{saved.posts.filter((post) => post.status === "Publiée").length ? saved.posts.filter((post) => post.status === "Publiée").map((post) => <article key={post.id} className="rounded-xl border border-slate-100 p-4"><p className="font-bold text-slate-800">{post.title}</p><p className="mt-1 text-xs text-slate-500">{post.platform} · {post.date} · {post.time}</p></article>) : <p className="rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-500">Les publications marquées « Publiée » seront archivées ici.</p>}</section>
+        <section className="space-y-5 rounded-[2rem] border border-pink-100 bg-gradient-to-br from-rose-50 via-pink-50 to-violet-50 p-4 shadow-sm sm:p-7" aria-label="Archives des événements">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div><p className="text-xs font-extrabold uppercase tracking-[0.16em] text-pink-700">🗂️ Mémoire de l’équipe</p><h2 className="mt-1 text-3xl font-black text-fuchsia-950">Archive des événements</h2><p className="mt-1 max-w-2xl text-sm text-fuchsia-900/75">Crée un dossier par événement et rassemble photos, vidéos, documents et notes au même endroit.</p></div>
+            <button type="button" onClick={createArchiveFolder} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-pink-200 transition hover:-translate-y-0.5"><Plus className="h-4 w-4"/>Ajouter un dossier</button>
+          </div>
+          {archiveError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{archiveError}</p>}
+          {!archiveFolderId ? <>
+            {archiveFolders.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{archiveFolders.map((folder, index) => {
+              const palettes = ["bg-pink-200", "bg-violet-200", "bg-amber-200", "bg-sky-200", "bg-emerald-200"];
+              return <article key={folder.id} className="group overflow-hidden rounded-[2rem] border-2 border-white bg-white shadow-md shadow-pink-100 transition hover:-translate-y-1 hover:shadow-xl">
+                <button type="button" onClick={() => setArchiveFolderId(folder.id)} className={`flex h-36 w-full items-center justify-center ${palettes[index % palettes.length]} text-6xl transition group-hover:brightness-105`} aria-label={`Ouvrir ${folder.name}`}>{folder.emoji || "📁"}</button>
+                <div className="p-5"><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => setArchiveFolderId(folder.id)} className="text-left text-lg font-extrabold text-fuchsia-950 hover:text-pink-700">{folder.name}</button><div className="flex gap-1"><button type="button" onClick={() => renameArchiveFolder(folder)} aria-label={`Renommer ${folder.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-pink-50 hover:text-pink-700"><Pencil className="h-4 w-4"/></button><button type="button" onClick={() => deleteArchiveFolder(folder)} aria-label={`Supprimer ${folder.name}`} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4"/></button></div></div><p className="mt-1 text-sm text-fuchsia-800">{folder.event_date ? format(new Date(`${folder.event_date.slice(0,10)}T12:00:00`), "d MMMM yyyy", { locale: fr }) : "Date à renseigner"}</p><p className="mt-1 text-sm text-fuchsia-800/75">{folder.item_count || 0} éléments · Ouvrir le dossier →</p></div>
+              </article>;
+            })}</div> : <div className="rounded-3xl border-2 border-dashed border-pink-200 bg-white/70 p-10 text-center"><span className="text-5xl">📂</span><h3 className="mt-3 text-lg font-extrabold text-fuchsia-950">Tes événements auront leur dossier ici</h3><p className="mt-1 text-sm text-fuchsia-800">Ajoute le premier dossier, puis dépose les souvenirs et documents de l’équipe.</p></div>}
+          </> : (() => {
+            const folder = archiveFolders.find((item) => item.id === archiveFolderId);
+            return <div className="space-y-4 rounded-3xl border border-pink-100 bg-white/90 p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><button type="button" onClick={() => setArchiveFolderId(null)} className="rounded-xl border border-pink-200 px-3 py-2 text-sm font-bold text-pink-700 hover:bg-pink-50">← Dossiers</button><div><p className="text-xs font-bold uppercase tracking-wider text-pink-600">Dossier événement</p><h3 className="text-xl font-black text-fuchsia-950">{folder?.emoji || "📁"} {folder?.name}</h3></div></div><span className="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">{archiveItems.length} éléments</span></div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <form onSubmit={uploadArchiveFile} className="space-y-3 rounded-2xl border border-dashed border-pink-200 bg-pink-50/60 p-4"><h4 className="font-extrabold text-fuchsia-950">📎 Ajouter un document, une photo ou une vidéo</h4><input type="file" accept="image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx" onChange={(event) => setArchiveFile(event.target.files?.[0] || null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-2 file:font-bold file:text-pink-700"/><p className="text-xs text-fuchsia-800">Images, vidéos, PDF, Word ou PowerPoint · 25 Mo maximum.</p><button type="submit" disabled={!archiveFile} className="rounded-xl bg-pink-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><Upload className="mr-1 inline h-4 w-4"/>Déposer</button></form>
+                <form onSubmit={saveArchiveText} className="space-y-3 rounded-2xl border border-violet-100 bg-violet-50/60 p-4"><h4 className="font-extrabold text-fuchsia-950">✍️ Ajouter un texte ou une note</h4><input value={archiveTitle} onChange={(event) => setArchiveTitle(event.target.value)} maxLength={180} placeholder="Titre du texte" className="w-full rounded-xl border border-violet-100 bg-white px-3 py-2 text-sm"/><textarea value={archiveBody} onChange={(event) => setArchiveBody(event.target.value)} maxLength={50000} rows={3} placeholder="Écris une légende, un compte rendu ou une note…" className="w-full resize-y rounded-xl border border-violet-100 bg-white px-3 py-2 text-sm"/><button type="submit" disabled={!archiveTitle.trim() || !archiveBody.trim()} className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><Plus className="mr-1 inline h-4 w-4"/>Enregistrer le texte</button></form>
+              </div>
+              {archiveLoading ? <p className="py-8 text-center text-sm text-slate-500">Chargement du dossier…</p> : archiveItems.length ? <div className="grid gap-3 md:grid-cols-2">{archiveItems.map((item) => <article key={item.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><span className="text-xs font-extrabold uppercase tracking-wider text-pink-600">{item.kind === "text" ? "✍️ Texte" : item.mime_type?.startsWith("video/") ? "🎥 Vidéo" : item.mime_type?.startsWith("image/") ? "🖼️ Photo" : "📄 Document"}</span><h4 className="mt-1 break-words font-extrabold text-fuchsia-950">{item.title}</h4>{item.kind === "text" ? <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{item.body}</p> : <p className="mt-1 truncate text-xs text-slate-500">{item.filename} · {formatFileSize(item.file_size)}</p>}</div><div className="flex shrink-0 gap-1">{item.kind === "file" && <button type="button" onClick={() => downloadArchiveItem(item)} aria-label={`Télécharger ${item.title}`} className="rounded-lg p-2 text-pink-700 hover:bg-pink-50"><Download className="h-4 w-4"/></button>}<button type="button" onClick={() => editArchiveItem(item)} aria-label={`Modifier ${item.title}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil className="h-4 w-4"/></button><button type="button" onClick={() => deleteArchiveItem(item)} aria-label={`Supprimer ${item.title}`} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4"/></button></div></div></article>)}</div> : <p className="rounded-2xl bg-slate-50 p-7 text-center text-sm text-slate-500">Ce dossier est vide. Ajoute des fichiers ou écris une note.</p>}
+            </div>;
+          })()}
+        </section>
       ) : activeSection === "calendar" ? <>
       <section id="xalette-week-planner" className={`relative overflow-hidden rounded-3xl border ${monthTheme.border} ${monthTheme.panel} shadow-sm`} aria-label="Calendrier éditorial hebdomadaire">
         <div className={`relative flex flex-col gap-4 border-b ${monthTheme.border} px-4 py-4 sm:px-6`}>
