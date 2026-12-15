@@ -32,9 +32,20 @@ function apiBase() {
 }
 
 async function lire(url, options) {
-  const res = await fetch(`${apiBase()}${url}`, options);
+  let res;
+  try {
+    res = await fetch(`${apiBase()}${url}`, options);
+  } catch {
+    const e = new Error("Le service ne répond pas. Réessayez dans un instant.");
+    e.status = 0;
+    throw e;
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || "Le service ne répond pas. Réessayez dans un instant.");
+  if (!res.ok) {
+    const e = new Error(data?.error || "Le service ne répond pas. Réessayez dans un instant.");
+    e.status = res.status;
+    throw e;
+  }
   return data;
 }
 
@@ -97,6 +108,11 @@ export default function DroitImage() {
   const [lienInvalide, setLienInvalide] = useState(false);
   const [v, setV] = useState(VIDE);
   const [texte, setTexte] = useState(null);
+  /* Le service d'enregistrement ne répond pas (serveur indisponible ou pas
+     encore à jour) : on le dit, on réessaie tout seul, et l'on ne laisse
+     pas signer — la signature serait perdue. */
+  const [indisponible, setIndisponible] = useState(false);
+  const [essai, setEssai] = useState(0);
   const [signe, setSigne] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
@@ -109,7 +125,10 @@ export default function DroitImage() {
     if (!activiteParam) return;
     lire(`/droit-image/public/evenements/${activiteParam}`)
       .then((e) => setEvenement({ type: "activite", id: e.id, titre: e.titre, date: e.date, lieu: e.lieu }))
-      .catch(() => setLienInvalide(true))
+      /* « Lien invalide » seulement si ce service-là répond que l'activité
+         n'existe pas. Une panne, ou un serveur qui ne connaît pas encore
+         cette adresse (« Route introuvable »), n'est pas un lien invalide. */
+      .catch((e) => (e.status === 404 && e.message === "Événement introuvable" ? setLienInvalide(true) : setIndisponible(true)))
       .finally(() => setChargement(false));
   }, [activiteParam]);
 
@@ -136,16 +155,32 @@ export default function DroitImage() {
           representant_nom: v.representant_nom, representant_prenom: v.representant_prenom, representant_lien: v.representant_lien,
           ...champsEvenement(),
         }),
-      }).then(setTexte).catch(() => {});
+      }).then((t) => { setTexte(t); setIndisponible(false); }).catch(() => setIndisponible(true));
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [evenement, lienInvalide, v.majeur, v.nom, v.prenom, v.representant_nom, v.representant_prenom, v.representant_lien]);
+  }, [evenement, lienInvalide, essai, v.majeur, v.nom, v.prenom, v.representant_nom, v.representant_prenom, v.representant_lien]);
+
+  /* Tant que le service ne répond pas, on réessaie toutes les vingt
+     secondes, sans que la personne ait à recharger la page. */
+  useEffect(() => {
+    if (!indisponible) return undefined;
+    const t = setInterval(() => {
+      setEssai((n) => n + 1);
+      if (activiteParam && !evenement) {
+        lire(`/droit-image/public/evenements/${activiteParam}`)
+          .then((e) => { setEvenement({ type: "activite", id: e.id, titre: e.titre, date: e.date, lieu: e.lieu }); setIndisponible(false); })
+          .catch(() => {});
+      }
+    }, 20000);
+    return () => clearInterval(t);
+  }, [indisponible, activiteParam, evenement]);
 
   const maj = (patch) => setV((p) => ({ ...p, ...patch }));
 
   const manques = () => {
     const m = [];
+    if (indisponible) return ["__indisponible__"];
     if (!evenement || lienInvalide) m.push("un lien valide (demandez un nouveau QR code à l'équipe)");
     if (!v.nom.trim() || !v.prenom.trim()) m.push(pourMoi ? "vos nom et prénom" : "les nom et prénom de la personne concernée");
     if (!pourMoi && (!v.representant_nom.trim() || !v.representant_prenom.trim())) m.push("vos nom et prénom");
@@ -161,6 +196,10 @@ export default function DroitImage() {
     e.preventDefault();
     setErreur("");
     const m = manques();
+    if (m[0] === "__indisponible__") {
+      setErreur("Le service d'enregistrement ne répond pas pour le moment : la signature ne peut pas être enregistrée. Réessayez dans quelques minutes.");
+      return;
+    }
     if (m.length) {
       setErreur(`Il manque ${m.join(", ")}.`);
       return;
@@ -237,6 +276,12 @@ export default function DroitImage() {
           </section>
         ) : (
           <form onSubmit={envoyer} className="space-y-3" noValidate>
+            {indisponible && (
+              <p className="flex items-start gap-2 border-l-4 border-red-700 bg-white px-5 py-3 text-sm font-semibold text-red-800 sm:px-7" role="alert">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Le service d&apos;enregistrement ne répond pas pour le moment. Vous pourrez signer dès son retour : la page réessaie toute seule.
+              </p>
+            )}
             {/* 1. L'événement — fixé par le lien, il se lit, il ne se choisit pas. */}
             <Bloc numero="1" titre={generique ? "Pour quoi ?" : "L'événement"}>
               {chargement ? (
@@ -245,6 +290,12 @@ export default function DroitImage() {
                 <p className="flex items-start gap-2 border-l-4 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800" role="alert">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   Ce lien ne correspond à aucun événement. Demandez un nouveau QR code à l&apos;équipe de l&apos;Orange Digital Center.
+                </p>
+              ) : !evenement ? (
+                /* Lien d'activité, service en panne : l'activité se chargera
+                   au prochain essai. */
+                <p className="flex items-center gap-2 text-sm text-neutral-500">
+                  <Loader2 className="h-4 w-4 animate-spin" /> En attente du service pour afficher l&apos;événement…
                 </p>
               ) : (
                 <div className="border-l-4 border-[#FF7900] bg-neutral-100 px-4 py-3">
@@ -325,7 +376,20 @@ export default function DroitImage() {
             <Bloc numero="3" titre="L'autorisation">
               <div className="max-h-96 space-y-2 overflow-y-auto border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm leading-relaxed text-neutral-800">
                 {!texte ? (
-                  <p className="flex items-center gap-2 text-neutral-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement du texte…</p>
+                  indisponible ? (
+                    <div className="space-y-2 text-neutral-700">
+                      <p className="flex items-start gap-2 font-semibold text-red-800">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        Le texte n&apos;a pas pu être chargé : le service est momentanément indisponible.
+                      </p>
+                      <p>Nouvel essai automatique toutes les vingt secondes.</p>
+                      <button type="button" onClick={() => setEssai((n) => n + 1)} className="border-2 border-black px-3 py-1.5 text-sm font-bold text-black hover:bg-black hover:text-white">
+                        Réessayer maintenant
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="flex items-center gap-2 text-neutral-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement du texte…</p>
+                  )
                 ) : texte.blocs.map((b, i) => (
                   b.type === "intertitre"
                     ? <h3 key={i} className="pt-1 font-bold text-black">{b.texte}</h3>
@@ -358,7 +422,7 @@ export default function DroitImage() {
 
               <button
                 type="submit"
-                disabled={envoi}
+                disabled={envoi || indisponible}
                 className="flex w-full items-center justify-center gap-2 bg-[#FF7900] px-5 py-4 text-base font-bold text-black transition-colors hover:bg-black hover:text-white disabled:opacity-60"
               >
                 {envoi ? <><Loader2 className="h-5 w-5 animate-spin" /> Enregistrement…</> : "Signer et envoyer"}
