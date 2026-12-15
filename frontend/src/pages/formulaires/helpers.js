@@ -11,6 +11,8 @@ export function defaultSettings() {
     max_submissions: 0,
     one_per_email: false,
     notification_email: "",
+    /* Titre, introduction et conditions d'accès de chaque page. */
+    pages: [],
   };
 }
 
@@ -39,7 +41,7 @@ export function createField(type = "text", idx = 1) {
   return {
     _id: stableId(),
     key: type === "separator" ? `sep_${idx}` : `champ_${idx}`,
-    label: type === "separator" ? `Section ${idx}` : `Champ ${idx}`,
+    label: type === "separator" ? "Nouvelle section" : `Question ${idx}`,
     type,
     required: false,
     placeholder: "",
@@ -53,7 +55,7 @@ export function createField(type = "text", idx = 1) {
     min_length: "",
     max_length: "",
     show_if: null,   // { logic:"AND"|"OR", rules:[{key,operator,value}] }
-    jump_rules: [],  // [{ value, page }]
+    jump_rules: [],  // [{ value, page }] ; page = numéro, ou "fin"
   };
 }
 
@@ -107,7 +109,7 @@ export function createEditor() {
     status: "draft",
     slug: "",
     submissions_count: 0,
-    fields: [createField("text", 1)],
+    fields: [{ ...createField("text", 1), _nouvelle: true }],
     settings: defaultSettings(),
   };
 }
