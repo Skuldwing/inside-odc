@@ -27,7 +27,7 @@ const { IDENTITE } = require("../config/identite");
  * texte est une adaptation raisonnée, pas un avis juridique.
  */
 
-const TEXTE_VERSION = "2026-12-v1";
+const TEXTE_VERSION = "2026-12-v2";
 const BENEFICIAIRE = "l’Orange Digital Center Sénégal, porté par la Sonatel";
 const BENEFICIAIRE_COURT = "l’ODC";
 const DUREE_ANS = 5;
@@ -36,7 +36,9 @@ const DUREE_ANS = 5;
    variable DROIT_IMAGE_CONTACT. */
 const CONTACT_DONNEES = String(process.env.DROIT_IMAGE_CONTACT || IDENTITE.contact).trim();
 
-const LIENS_REPRESENTANT = ["Mère", "Père", "Tuteur ou tutrice légal(e)"];
+/* « Pour quelqu'un d'autre » : la personne qui signe dit à quel titre elle
+   représente la personne concernée. */
+const LIENS_REPRESENTANT = ["Mère", "Père", "Tuteur ou tutrice légal(e)", "Autre représentant(e) légal(e)"];
 
 /* L'intitulé d'une autorisation générique, qui ne nomme pas d'événement. */
 const EVENEMENT_GENERIQUE = "Activités et événements de l’Orange Digital Center";
@@ -55,10 +57,9 @@ function prenomPropre(v) {
     .replace(/(^|[\s'’-])(\p{L})/gu, (m, sep, l) => sep + l.toUpperCase());
 }
 
-function listeFrancaise(elements) {
-  const e = elements.filter(Boolean);
-  if (e.length <= 1) return e.join("");
-  return `${e.slice(0, -1).join(", ")} et ${e[e.length - 1]}`;
+/* « de Moussa », mais « d’Aïssatou ». */
+function de(mot) {
+  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(String(mot || "").trim()) ? `d’${mot}` : `de ${mot}`;
 }
 
 function dateLongue(d) {
@@ -79,20 +80,15 @@ function heureDakar(d) {
  * @returns {Array<{ type: "intertitre"|"paragraphe"|"puce", texte: string }>}
  */
 function texteAutorisation(d) {
+  /* « majeur » : la personne signe pour elle-même. Sinon, elle signe pour
+     quelqu'un d'autre, qu'elle représente (son enfant mineur, par exemple). */
   const majeur = d.majeur !== false;
   const personne = `${prenomPropre(d.prenom) || "[prénom]"} ${nomPropre(d.nom) || "[NOM]"}`;
   const representant = `${prenomPropre(d.representant_prenom) || "[prénom]"} ${nomPropre(d.representant_nom) || "[NOM]"}`;
-  const lien = texte(d.representant_lien, 40).toLowerCase() || "représentant(e) légal(e)";
-  const medias = listeFrancaise([
-    d.autorise_photo && "des photographies",
-    d.autorise_video && "des vidéos",
-    d.autorise_voix && "des enregistrements de la voix",
-  ]) || "[aucun support choisi]";
-  /* « des photographies sur lesquelles », mais « des enregistrements sur
-     lesquels » : le masculin l'emporte dès qu'il y en a un. */
-  const lesquels = d.autorise_voix ? "lesquels" : "lesquelles";
-  const sujet = majeur ? "mon image" : "l’image de mon enfant";
-  const sujetVoix = majeur ? "mon image et/ou ma voix" : "l’image et/ou la voix de mon enfant";
+  const lienBrut = texte(d.representant_lien, 40).toLowerCase();
+  const lien = !lienBrut || lienBrut.startsWith("autre") ? "représentant(e) légal(e)" : lienBrut;
+  const sujet = majeur ? "mon image" : "l’image de la personne que je représente";
+  const sujetVoix = majeur ? "mon image et/ou ma voix" : "l’image et/ou la voix de la personne que je représente";
   const generique = d.generique === true;
   const evenement = texte(d.evenement, 200) || "[événement]";
   const quand = d.evenement_date ? `, le ${dateLongue(d.evenement_date)}` : "";
@@ -109,13 +105,14 @@ function texteAutorisation(d) {
     type: "paragraphe",
     texte: majeur
       ? `Je soussigné(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`
-      : `Je soussigné(e) ${representant}, agissant en qualité de ${lien} et de représentant(e) légal(e) de l’enfant mineur(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`,
+      : `Je soussigné(e) ${representant}, agissant en qualité ${de(lien)} ${de(personne)}${lien.startsWith("représentant") ? "" : ", que je représente légalement"}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`,
   });
+  /* Comme la lettre d'origine : la photo, la vidéo et la voix, ensemble. */
   blocs.push({
     type: "puce",
     texte: majeur
-      ? `à réaliser ${medias} sur ${lesquels} j’apparais ou j’interviens ;`
-      : `à réaliser ${medias} sur ${lesquels} mon enfant apparaît ou intervient ;`,
+      ? "à me photographier, me filmer et/ou m’enregistrer (y compris ma voix) ;"
+      : `à photographier, filmer et/ou enregistrer ${personne} (y compris sa voix) ;`,
   });
   blocs.push({ type: "puce", texte: `et à utiliser ${sujetVoix} dans les conditions suivantes.` });
 
@@ -134,7 +131,7 @@ function texteAutorisation(d) {
   blocs.push({ type: "intertitre", texte: "Moyens de diffusion" });
   blocs.push({
     type: "paragraphe",
-    texte: `${majeur ? "Mon image et/ou ma voix pourront" : "L’image et/ou la voix de mon enfant pourront"} être diffusées notamment sur : les sites internet et les réseaux sociaux de ${BENEFICIAIRE_COURT}, de la Sonatel et du groupe Orange ; les supports de communication imprimés ou numériques (affiches, brochures, rapports d’activité, présentations) ; la presse, la télévision et la radio, dans le cadre de reportages ou de communiqués consacrés aux activités de ${BENEFICIAIRE_COURT} ; les supports de communication interne.`,
+    texte: `${majeur ? "Mon image et/ou ma voix pourront" : "L’image et/ou la voix de la personne que je représente pourront"} être diffusées notamment sur : les sites internet et les réseaux sociaux de ${BENEFICIAIRE_COURT}, de la Sonatel et du groupe Orange ; les supports de communication imprimés ou numériques (affiches, brochures, rapports d’activité, présentations) ; la presse, la télévision et la radio, dans le cadre de reportages ou de communiqués consacrés aux activités de ${BENEFICIAIRE_COURT} ; les supports de communication interne.`,
   });
 
   blocs.push({ type: "intertitre", texte: "Respect de l’image et de la personne" });
@@ -150,7 +147,7 @@ function texteAutorisation(d) {
   });
   blocs.push({
     type: "paragraphe",
-    texte: `${majeur ? "Je peux" : "Je peux, pour mon enfant,"} à tout moment demander l’accès à ces données, leur rectification ou leur suppression, et retirer la présente autorisation pour les utilisations futures, en écrivant à ${CONTACT_DONNEES}. Le retrait ne remet pas en cause les utilisations faites avant la demande.`,
+    texte: `${majeur ? "Je peux" : "Je peux, pour la personne que je représente,"} à tout moment demander l’accès à ces données, leur rectification ou leur suppression, et retirer la présente autorisation pour les utilisations futures, en écrivant à ${CONTACT_DONNEES}. Le retrait ne remet pas en cause les utilisations faites avant la demande.`,
   });
   /* Espaces insécables dans les guillemets : « l’ODC » ne se coupe pas en
      fin de ligne. */
@@ -229,26 +226,22 @@ function pdfAutorisation(d) {
       doc.font("Helvetica").text(valeur);
       doc.moveDown(0.15);
     };
-    if (majeur) {
-      ligne("Nom et prénom de la personne concernée", `${nomPropre(d.nom)} ${prenomPropre(d.prenom)}`);
-    } else {
-      ligne("Nom et prénom de l’enfant mineur(e)", `${nomPropre(d.nom)} ${prenomPropre(d.prenom)}`);
-      ligne("Représentant(e) légal(e)", `${nomPropre(d.representant_nom)} ${prenomPropre(d.representant_prenom)} (${texte(d.representant_lien, 40).toLowerCase()})`);
+    ligne("Nom et prénom de la personne concernée", `${nomPropre(d.nom)} ${prenomPropre(d.prenom)}`);
+    if (!majeur) {
+      ligne("Signé par", `${nomPropre(d.representant_nom)} ${prenomPropre(d.representant_prenom)} (${texte(d.representant_lien, 40).toLowerCase()})`);
     }
-    ligne("Adresse", texte(d.adresse, 200));
+    ligne("Adresse complète", texte(d.adresse, 200));
     ligne("Numéro de téléphone", texte(d.telephone, 40));
-    ligne("Adresse e-mail", texte(d.email, 120));
 
     doc.moveDown(0.6);
     doc.font("Helvetica-Bold").fontSize(10.5).text("À l’attention de l’Orange Digital Center Sénégal (Sonatel)", gauche, doc.y, { width: largeur });
     doc.moveDown(0.6);
     doc.font("Helvetica-Bold").fontSize(12).fillColor(ORANGE)
-      .text(majeur ? "Objet : Autorisation d’utilisation de mon image" : "Objet : Autorisation parentale d’utilisation de l’image d’un(e) mineur(e)", { width: largeur });
+      .text(majeur ? "Objet : Autorisation d’utilisation de mon image" : "Objet : Autorisation d’utilisation de l’image d’une personne que je représente", { width: largeur });
     doc.fillColor(NOIR).moveDown(0.6);
 
     const blocs = texteAutorisation(d);
-    const choix = [["Photographies", d.autorise_photo], ["Vidéos", d.autorise_video], ["Enregistrement de la voix", d.autorise_voix]];
-    blocs.forEach((bloc, i) => {
+    blocs.forEach((bloc) => {
       if (bloc.type === "intertitre") {
         doc.moveDown(0.3).font("Helvetica-Bold").fontSize(10).text(`${bloc.texte} :`, gauche, doc.y, { width: largeur });
         doc.moveDown(0.1);
@@ -258,17 +251,6 @@ function pdfAutorisation(d) {
       } else {
         doc.font("Helvetica").fontSize(9.5).text(bloc.texte, gauche, doc.y, { width: largeur, align: "justify" });
         doc.moveDown(0.2);
-      }
-      /* Ce qui est autorisé, en évidence, juste après l'engagement : c'est
-         ce que la personne a coché, et ce qu'on vérifie d'abord. */
-      if (i === 2) {
-        doc.moveDown(0.4);
-        const y = doc.y;
-        doc.save().rect(gauche, y, largeur, 26).fill("#f2f2f2").restore();
-        doc.font("Helvetica-Bold").fontSize(9.5).fillColor(NOIR).text("Ce qui est autorisé :  ", gauche + 10, y + 9, { continued: true });
-        doc.font("Helvetica").text(choix.map(([l, v]) => `${l} : ${v ? "OUI" : "NON"}`).join("      "));
-        doc.x = gauche;
-        doc.y = y + 32;
       }
     });
 

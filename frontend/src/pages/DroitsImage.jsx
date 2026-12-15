@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import {
-  QrCode, Search, FileDown, Camera, Video, Mic, Copy, ExternalLink, Download, Ban, Trash2, ShieldCheck, Users, Baby, CalendarDays, Inbox,
+  QrCode, Search, FileDown, Copy, ExternalLink, Download, Ban, Trash2, ShieldCheck, Users, Baby, CalendarDays, Inbox,
 } from "lucide-react";
 import api from "../api";
 import { useAuth } from "../auth/useAuth";
@@ -27,24 +27,6 @@ function dateCourte(iso) {
   if (!iso) return "";
   const d = new Date(`${String(iso).slice(0, 10)}T12:00:00`);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
-}
-
-function Medias({ a }) {
-  const items = [[a.autorise_photo, Camera, "Photos"], [a.autorise_video, Video, "Vidéos"], [a.autorise_voix, Mic, "Voix"]];
-  return (
-    <span className="inline-flex gap-1">
-      {items.map(([ok, Icon, libelle]) => (
-        <span
-          key={libelle}
-          title={`${libelle} : ${ok ? "autorisé" : "non autorisé"}`}
-          className={`inline-flex h-7 w-7 items-center justify-center ${ok ? "bg-black text-[#FF7900]" : "bg-neutral-100 text-neutral-300 line-through"}`}
-        >
-          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="sr-only">{libelle} : {ok ? "oui" : "non"}</span>
-        </span>
-      ))}
-    </span>
-  );
 }
 
 /* Le QR code. L'organisateur fixe l'événement ici ; la personne qui signe
@@ -290,7 +272,7 @@ export default function DroitsImage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Autorisations signées" value={t.total ?? 0} icon={ShieldCheck} />
         <StatTile label="Ce mois-ci" value={t.ce_mois ?? 0} icon={CalendarDays} />
-        <StatTile label="Autorisations parentales" value={t.mineurs ?? 0} icon={Baby} hint="Pour des mineurs" />
+        <StatTile label="Pour quelqu'un d'autre" value={t.mineurs ?? 0} icon={Baby} hint="Signées par un représentant légal" />
         <StatTile label="Retirées" value={t.retirees ?? 0} icon={Ban} tone={t.retirees ? "warning" : "neutral"} />
       </div>
 
@@ -322,16 +304,16 @@ export default function DroitsImage() {
         </div>
       ) : (
         <div className="overflow-hidden border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
-          <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_auto_9rem_auto] gap-4 bg-black px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white md:grid">
-            <span>Personne</span><span>Événement</span><span>Autorise</span><span>Signée le</span><span className="w-[8.5rem] text-right">Actions</span>
+          <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_9rem_auto] gap-4 bg-black px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white md:grid">
+            <span>Personne</span><span>Événement</span><span>Signée le</span><span className="w-[8.5rem] text-right">Actions</span>
           </div>
           <ul className="divide-y divide-slate-200 dark:divide-slate-700">
             {liste.map((a) => (
-              <li key={a.id} className={`grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_auto_9rem_auto] md:items-center md:gap-4 ${a.retire_le ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}>
+              <li key={a.id} className={`grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_9rem_auto] md:items-center md:gap-4 ${a.retire_le ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}>
                 <div className="min-w-0">
                   <p className="truncate font-bold text-slate-900 dark:text-white">{a.prenom} {a.nom}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {a.majeur ? a.telephone : `Mineur(e) · signé par ${a.representant_prenom} ${a.representant_nom} (${String(a.representant_lien || "").toLowerCase()})`}
+                    {a.majeur ? a.telephone : `Signé par ${a.representant_prenom} ${a.representant_nom} (${String(a.representant_lien || "").toLowerCase()})`}
                   </p>
                   {a.retire_le && (
                     <p className="mt-0.5 text-xs font-bold text-amber-800 dark:text-amber-300">
@@ -348,7 +330,6 @@ export default function DroitsImage() {
                     {a.copie_envoyee ? " · copie envoyée par e-mail" : ""}
                   </p>
                 </div>
-                <Medias a={a} />
                 <p className="text-xs text-slate-600 dark:text-slate-300">
                   {dateHeure(a.signe_le)}
                   <span className="block font-mono text-[11px] text-slate-400">{a.reference}</span>

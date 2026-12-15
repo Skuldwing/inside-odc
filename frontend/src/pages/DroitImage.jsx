@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  Camera, Video, Mic, Check, ChevronDown, Download, RotateCcw, AlertCircle, CalendarDays, MapPin, ShieldCheck, Loader2,
-} from "lucide-react";
+import { Check, Download, RotateCcw, AlertCircle, CalendarDays, MapPin, Loader2 } from "lucide-react";
 import SignaturePad from "../components/SignaturePad";
 
 /**
  * Autorisation de droit à l'image — la page publique.
+ *
+ * Les champs sont ceux de la lettre d'autorisation, et eux seuls : nom et
+ * prénom, adresse complète, numéro de téléphone, « Fait à », la date et la
+ * signature. Comme la lettre, l'autorisation couvre ensemble la photo, la
+ * vidéo et la voix.
  *
  * L'événement est fixé par l'organisateur, dans le lien du QR code : il ne
  * se choisit pas ici. Trois cas :
@@ -14,9 +17,10 @@ import SignaturePad from "../components/SignaturePad";
  *     événements de l'ODC en général ;
  *   — ?activite=ID : une activité de la plateforme ;
  *   — ?evenement=Nom&date=AAAA-MM-JJ&lieu=… : un événement écrit à la main.
- * La personne dit qui est photographié (elle, ou son enfant
- * mineur), ce qu'elle autorise, lit le texte, signe. Le serveur produit le
- * PDF de l'autorisation et, si une adresse est donnée, l'envoie en copie.
+ *
+ * « C'est pour qui ? » : pour soi-même, ou pour quelqu'un d'autre que l'on
+ * représente légalement (son enfant mineur, par exemple), qui ne signe
+ * alors pas lui-même.
  *
  * Pensée pour un téléphone tenu d'une main à l'entrée d'une salle, et pour
  * une tablette posée à l'accueil : après l'envoi, « Nouvelle autorisation »
@@ -42,17 +46,12 @@ function dateLongue(iso) {
 
 const VIDE = {
   majeur: true,
-  nom: "", prenom: "", telephone: "", email: "", adresse: "",
+  nom: "", prenom: "", adresse: "", telephone: "",
   representant_nom: "", representant_prenom: "", representant_lien: "",
-  autorise_photo: false, autorise_video: false, autorise_voix: false,
-  fait_a: "", accepte: false,
+  fait_a: "",
 };
 
-const AUTORISATIONS = [
-  { cle: "autorise_photo", libelle: "Photos", Icon: Camera },
-  { cle: "autorise_video", libelle: "Vidéos", Icon: Video },
-  { cle: "autorise_voix", libelle: "Voix", aide: "interviews, témoignages", Icon: Mic },
-];
+const LIENS = ["Mère", "Père", "Tuteur ou tutrice légal(e)", "Autre représentant(e) légal(e)"];
 
 function Bloc({ numero, titre, children }) {
   return (
@@ -66,14 +65,12 @@ function Bloc({ numero, titre, children }) {
   );
 }
 
-function Saisie({ id, libelle, aide, obligatoire, ...props }) {
+function Saisie({ id, libelle, ...props }) {
   return (
     <div>
       <label htmlFor={id} className="block text-sm font-bold text-black">
-        {libelle}{obligatoire && <span className="ml-0.5 text-[#F16E00]" aria-hidden="true">*</span>}
-        {!obligatoire && <span className="ml-1 font-normal text-neutral-500">(facultatif)</span>}
+        {libelle}<span className="ml-0.5 text-[#F16E00]" aria-hidden="true">*</span>
       </label>
-      {aide && <p className="text-xs text-neutral-500">{aide}</p>}
       <input
         id={id}
         className="mt-1 w-full border-2 border-neutral-300 bg-white px-3 py-2.5 text-base text-black outline-none transition-colors focus:border-black"
@@ -91,7 +88,6 @@ export default function DroitImage() {
   const lieuParam = (params.get("lieu") || "").trim().slice(0, 120);
 
   const [chargement, setChargement] = useState(Boolean(activiteParam));
-  const liens = ["Mère", "Père", "Tuteur ou tutrice légal(e)"];
   /* L'événement fixé par le lien : { type, titre, date, lieu, id }. */
   const [evenement, setEvenement] = useState(() => {
     if (activiteParam) return null;
@@ -101,7 +97,6 @@ export default function DroitImage() {
   const [lienInvalide, setLienInvalide] = useState(false);
   const [v, setV] = useState(VIDE);
   const [texte, setTexte] = useState(null);
-  const [texteOuvert, setTexteOuvert] = useState(false);
   const [signe, setSigne] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
@@ -126,36 +121,37 @@ export default function DroitImage() {
     return { evenement: [evenement.titre, evenement.lieu].filter(Boolean).join(", "), evenement_date: evenement.date };
   };
   const generique = evenement?.type === "generique";
+  const pourMoi = v.majeur;
 
-  const maj = (patch) => setV((p) => ({ ...p, ...patch }));
-
-  /* Le texte complet, rempli avec ce qui est saisi, à l'ouverture. */
-  const ouvrirTexte = async () => {
-    const ouvrir = !texteOuvert;
-    setTexteOuvert(ouvrir);
-    if (!ouvrir) return;
-    try {
-      const t = await lire("/droit-image/public/texte", {
+  /* Le texte de l'autorisation, affiché en entier et rempli avec ce qui est
+     saisi, comme la lettre qu'on lit avant de signer. */
+  useEffect(() => {
+    if (!evenement || lienInvalide) return undefined;
+    const t = setTimeout(() => {
+      lire("/droit-image/public/texte", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...v, ...champsEvenement() }),
-      });
-      setTexte(t);
-    } catch (e) {
-      setTexte({ blocs: [{ type: "paragraphe", texte: e.message }] });
-    }
-  };
+        body: JSON.stringify({
+          majeur: v.majeur, nom: v.nom, prenom: v.prenom,
+          representant_nom: v.representant_nom, representant_prenom: v.representant_prenom, representant_lien: v.representant_lien,
+          ...champsEvenement(),
+        }),
+      }).then(setTexte).catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evenement, lienInvalide, v.majeur, v.nom, v.prenom, v.representant_nom, v.representant_prenom, v.representant_lien]);
+
+  const maj = (patch) => setV((p) => ({ ...p, ...patch }));
 
   const manques = () => {
     const m = [];
     if (!evenement || lienInvalide) m.push("un lien valide (demandez un nouveau QR code à l'équipe)");
-    if (!v.nom.trim() || !v.prenom.trim()) m.push(v.majeur ? "vos nom et prénom" : "les nom et prénom de l'enfant");
-    if (!v.majeur && (!v.representant_nom.trim() || !v.representant_prenom.trim())) m.push("vos nom et prénom");
-    if (!v.majeur && !v.representant_lien) m.push("votre lien avec l'enfant");
+    if (!v.nom.trim() || !v.prenom.trim()) m.push(pourMoi ? "vos nom et prénom" : "les nom et prénom de la personne concernée");
+    if (!pourMoi && (!v.representant_nom.trim() || !v.representant_prenom.trim())) m.push("vos nom et prénom");
+    if (!pourMoi && !v.representant_lien) m.push("à quel titre vous la représentez");
+    if (!v.adresse.trim()) m.push("l'adresse complète");
     if (v.telephone.replace(/\D/g, "").length < 7) m.push("un numéro de téléphone");
-    if (v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) m.push("une adresse e-mail valide (ou aucune)");
-    if (!v.autorise_photo && !v.autorise_video && !v.autorise_voix) m.push("au moins une autorisation");
-    if (!v.accepte) m.push("votre accord sur le texte");
     if (!v.fait_a.trim()) m.push("le lieu (« Fait à »)");
     if (!signe) m.push("votre signature");
     return m;
@@ -179,13 +175,9 @@ export default function DroitImage() {
       const r = await lire("/droit-image/public", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ...v,
-          ...champsEvenement(),
-          signature: image,
-        }),
+        body: JSON.stringify({ ...v, ...champsEvenement(), signature: image }),
       });
-      setResultat({ ...r, email: v.email.trim(), qui: v.majeur ? v.prenom.trim() : v.representant_prenom.trim() });
+      setResultat({ ...r, qui: pourMoi ? v.prenom.trim() : v.representant_prenom.trim() });
       requestAnimationFrame(() => haut.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (err) {
       setErreur(err.message);
@@ -197,14 +189,10 @@ export default function DroitImage() {
   const recommencer = () => {
     setV(VIDE);
     setSigne(false);
-    setTexte(null);
-    setTexteOuvert(false);
     setErreur("");
     setResultat(null);
     requestAnimationFrame(() => haut.current?.scrollIntoView({ block: "start" }));
   };
-
-  const majeur = v.majeur;
 
   return (
     <div className="police-formulaire min-h-screen bg-[#eeeeee]">
@@ -226,17 +214,14 @@ export default function DroitImage() {
             </span>
             <h2 className="mt-4 text-2xl font-bold text-black">Merci{resultat.qui ? `, ${resultat.qui}` : ""} !</h2>
             <p className="mt-2 text-neutral-700">
-              Votre autorisation est enregistrée sous la référence <strong className="font-mono">{resultat.reference}</strong>.
+              L&apos;autorisation est enregistrée sous la référence <strong className="font-mono">{resultat.reference}</strong>.
             </p>
-            {resultat.copie_envoyee && (
-              <p className="mt-1 text-neutral-700">Une copie en PDF vient de vous être envoyée à <strong>{resultat.email}</strong>.</p>
-            )}
             <div className="mt-6 flex flex-col gap-2 sm:flex-row">
               <a
                 href={`${apiBase()}/droit-image/public/${encodeURIComponent(resultat.reference)}/pdf?jeton=${encodeURIComponent(resultat.jeton)}`}
                 className="inline-flex items-center justify-center gap-2 bg-[#FF7900] px-5 py-3 text-sm font-bold text-black hover:bg-black hover:text-white"
               >
-                <Download className="h-4 w-4" aria-hidden="true" /> Télécharger mon autorisation (PDF)
+                <Download className="h-4 w-4" aria-hidden="true" /> Télécharger l&apos;autorisation (PDF)
               </a>
               <button
                 type="button"
@@ -247,17 +232,11 @@ export default function DroitImage() {
               </button>
             </div>
             <p className="mt-4 text-xs text-neutral-500">
-              Le lien de téléchargement reste valable sept jours. « Nouvelle autorisation » sert à faire signer une autre personne, ou un autre enfant, sur cet appareil.
+              Le lien de téléchargement reste valable sept jours. « Nouvelle autorisation » sert à faire signer une autre personne sur cet appareil.
             </p>
           </section>
         ) : (
           <form onSubmit={envoyer} className="space-y-3" noValidate>
-            <section className="bg-white px-5 py-4 text-sm leading-relaxed text-neutral-700 sm:px-7">
-              Lors de nos événements, nous prenons des photos et des vidéos pour faire connaître les activités de
-              l&apos;Orange Digital Center. Cette autorisation nous permet de les utiliser. Elle prend deux minutes, et
-              vous pouvez la retirer à tout moment.
-            </section>
-
             {/* 1. L'événement — fixé par le lien, il se lit, il ne se choisit pas. */}
             <Bloc numero="1" titre={generique ? "Pour quoi ?" : "L'événement"}>
               {chargement ? (
@@ -284,47 +263,44 @@ export default function DroitImage() {
               )}
             </Bloc>
 
-            {/* 2. Qui */}
-            <Bloc numero="2" titre="Qui sera photographié(e) ou filmé(e) ?">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Personne concernée">
-                {[[true, "Moi-même", "J'ai 18 ans ou plus"], [false, "Mon enfant", "Il ou elle a moins de 18 ans"]].map(([valeur, titre, aide]) => (
+            {/* 2. C'est pour qui ? */}
+            <Bloc numero="2" titre="C'est pour qui ?">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="C'est pour qui ?">
+                {[[true, "Moi-même"], [false, "Quelqu'un d'autre"]].map(([valeur, titre]) => (
                   <button
                     key={titre}
                     type="button"
                     role="radio"
-                    aria-checked={majeur === valeur}
+                    aria-checked={pourMoi === valeur}
                     onClick={() => maj({ majeur: valeur })}
-                    className={`border-2 px-4 py-3 text-left transition-colors ${majeur === valeur ? "border-black bg-[#FFF6EE]" : "border-neutral-300 hover:border-neutral-500"}`}
+                    className={`border-2 px-4 py-3 text-center font-bold transition-colors ${pourMoi === valeur ? "border-black bg-[#FFF6EE] text-black" : "border-neutral-300 text-black hover:border-neutral-500"}`}
                   >
-                    <span className="block font-bold text-black">{titre}</span>
-                    <span className="block text-sm text-neutral-600">{aide}</span>
+                    {titre}
                   </button>
                 ))}
               </div>
 
-              {!majeur && (
+              {!pourMoi && (
                 <p className="bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
-                  Un(e) mineur(e) ne peut pas signer seul(e) : c&apos;est vous, son parent ou tuteur, qui signez pour lui ou pour elle.
+                  Vous signez pour une personne que vous représentez légalement — votre enfant mineur, par exemple.
                 </p>
               )}
 
-              {!majeur && <p className="text-sm font-bold uppercase tracking-wider text-neutral-500">L&apos;enfant</p>}
               <div className="grid gap-3 sm:grid-cols-2">
-                <Saisie id="nom" libelle="Nom" obligatoire autoComplete={majeur ? "family-name" : "off"} value={v.nom} onChange={(e) => maj({ nom: e.target.value })} />
-                <Saisie id="prenom" libelle="Prénom" obligatoire autoComplete={majeur ? "given-name" : "off"} value={v.prenom} onChange={(e) => maj({ prenom: e.target.value })} />
+                <Saisie id="nom" libelle={pourMoi ? "Nom" : "Nom de la personne concernée"} autoComplete={pourMoi ? "family-name" : "off"} value={v.nom} onChange={(e) => maj({ nom: e.target.value })} />
+                <Saisie id="prenom" libelle={pourMoi ? "Prénom" : "Prénom de la personne concernée"} autoComplete={pourMoi ? "given-name" : "off"} value={v.prenom} onChange={(e) => maj({ prenom: e.target.value })} />
               </div>
 
-              {!majeur && (
+              {!pourMoi && (
                 <>
-                  <p className="text-sm font-bold uppercase tracking-wider text-neutral-500">Vous, son représentant légal</p>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Saisie id="r-nom" libelle="Votre nom" obligatoire autoComplete="family-name" value={v.representant_nom} onChange={(e) => maj({ representant_nom: e.target.value })} />
-                    <Saisie id="r-prenom" libelle="Votre prénom" obligatoire autoComplete="given-name" value={v.representant_prenom} onChange={(e) => maj({ representant_prenom: e.target.value })} />
+                    <Saisie id="r-nom" libelle="Votre nom" autoComplete="family-name" value={v.representant_nom} onChange={(e) => maj({ representant_nom: e.target.value })} />
+                    <Saisie id="r-prenom" libelle="Votre prénom" autoComplete="given-name" value={v.representant_prenom} onChange={(e) => maj({ representant_prenom: e.target.value })} />
                   </div>
                   <div>
                     <p className="block text-sm font-bold text-black">Vous êtes<span className="ml-0.5 text-[#F16E00]">*</span></p>
-                    <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Lien avec l'enfant">
-                      {liens.map((l) => (
+                    <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Vous êtes">
+                      {LIENS.map((l) => (
                         <button
                           key={l}
                           type="button"
@@ -341,76 +317,27 @@ export default function DroitImage() {
                 </>
               )}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Saisie id="tel" libelle={majeur ? "Téléphone" : "Votre téléphone"} obligatoire type="tel" inputMode="tel" autoComplete="tel" value={v.telephone} onChange={(e) => maj({ telephone: e.target.value })} />
-                <Saisie id="email" libelle={majeur ? "E-mail" : "Votre e-mail"} aide="Pour recevoir une copie de l'autorisation." type="email" autoComplete="email" value={v.email} onChange={(e) => maj({ email: e.target.value })} />
-              </div>
-              <Saisie id="adresse" libelle="Adresse" autoComplete="street-address" value={v.adresse} onChange={(e) => maj({ adresse: e.target.value })} />
+              <Saisie id="adresse" libelle="Adresse complète" autoComplete="street-address" value={v.adresse} onChange={(e) => maj({ adresse: e.target.value })} />
+              <Saisie id="tel" libelle="Numéro de téléphone" type="tel" inputMode="tel" autoComplete="tel" value={v.telephone} onChange={(e) => maj({ telephone: e.target.value })} />
             </Bloc>
 
-            {/* 3. Ce qui est autorisé */}
-            <Bloc numero="3" titre="Ce que vous autorisez">
-              <p className="text-sm text-neutral-600">Cochez ce que vous acceptez. Rien n&apos;est coché d&apos;avance.</p>
-              <div className="grid grid-cols-3 gap-2">
-                {AUTORISATIONS.map(({ cle, libelle, aide, Icon }) => {
-                  const actif = v[cle];
-                  return (
-                    <button
-                      key={cle}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={actif}
-                      onClick={() => maj({ [cle]: !actif })}
-                      className={`relative flex flex-col items-center gap-1 border-2 px-2 py-4 text-center transition-colors ${actif ? "border-black bg-[#FF7900] text-black" : "border-neutral-300 bg-white text-black hover:border-neutral-500"}`}
-                    >
-                      {actif && <Check className="absolute right-1.5 top-1.5 h-4 w-4" strokeWidth={3} aria-hidden="true" />}
-                      <Icon className="h-6 w-6" aria-hidden="true" />
-                      <span className="text-sm font-bold">{libelle}</span>
-                      {aide && <span className={`text-[11px] leading-tight ${actif ? "text-black/70" : "text-neutral-500"}`}>{aide}</span>}
-                    </button>
-                  );
-                })}
+            {/* 3. Le texte de l'autorisation */}
+            <Bloc numero="3" titre="L'autorisation">
+              <div className="max-h-96 space-y-2 overflow-y-auto border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm leading-relaxed text-neutral-800">
+                {!texte ? (
+                  <p className="flex items-center gap-2 text-neutral-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement du texte…</p>
+                ) : texte.blocs.map((b, i) => (
+                  b.type === "intertitre"
+                    ? <h3 key={i} className="pt-1 font-bold text-black">{b.texte}</h3>
+                    : <p key={i} className={b.type === "puce" ? "pl-4 -indent-3" : ""}>{b.type === "puce" ? "– " : ""}{b.texte}</p>
+                ))}
               </div>
-
-              <div className="border border-neutral-300">
-                <div className="space-y-1.5 bg-neutral-100 px-4 py-3 text-sm text-neutral-800">
-                  <p className="flex items-center gap-2 font-bold text-black"><ShieldCheck className="h-4 w-4 text-[#F16E00]" aria-hidden="true" /> En bref</p>
-                  <ul className="list-disc space-y-0.5 pl-5">
-                    <li>Pour présenter et promouvoir les activités de l&apos;Orange Digital Center (réseaux sociaux, site, presse, rapports).</li>
-                    <li>Gratuit, pendant cinq ans{generique ? " à compter d'aujourd'hui" : ""}. Aucune vente de {majeur ? "votre image" : "l'image de votre enfant"}.</li>
-                    <li>Rien qui puisse porter atteinte à la dignité ou à la réputation.</li>
-                    <li>Vous pouvez retirer votre accord à tout moment pour l&apos;avenir.</li>
-                  </ul>
-                </div>
-                <button type="button" onClick={ouvrirTexte} aria-expanded={texteOuvert} className="flex w-full items-center justify-between px-4 py-3 text-sm font-bold text-black hover:bg-neutral-50">
-                  Lire le texte complet de l&apos;autorisation
-                  <ChevronDown className={`h-4 w-4 transition-transform ${texteOuvert ? "rotate-180" : ""}`} aria-hidden="true" />
-                </button>
-                {texteOuvert && (
-                  <div className="max-h-80 space-y-2 overflow-y-auto border-t border-neutral-300 px-4 py-3 text-sm leading-relaxed text-neutral-800">
-                    {!texte ? (
-                      <p className="flex items-center gap-2 text-neutral-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement du texte…</p>
-                    ) : texte.blocs.map((b, i) => (
-                      b.type === "intertitre"
-                        ? <h3 key={i} className="pt-1 font-bold text-black">{b.texte}</h3>
-                        : <p key={i} className={b.type === "puce" ? "pl-4 -indent-3" : ""}>{b.type === "puce" ? "– " : ""}{b.texte}</p>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <label className="flex cursor-pointer items-start gap-3 border-2 border-neutral-300 px-4 py-3 has-[:checked]:border-black has-[:checked]:bg-[#FFF6EE]">
-                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#FF7900]" checked={v.accepte} onChange={(e) => maj({ accepte: e.target.checked })} />
-                <span className="text-sm font-semibold text-black">
-                  J&apos;ai lu l&apos;autorisation et je l&apos;accepte{majeur ? "" : " pour mon enfant"}.
-                </span>
-              </label>
             </Bloc>
 
             {/* 4. Signature */}
             <Bloc numero="4" titre="Signature">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Saisie id="fait-a" libelle="Fait à" obligatoire placeholder="Ex. Dakar" value={v.fait_a} onChange={(e) => maj({ fait_a: e.target.value })} />
+                <Saisie id="fait-a" libelle="Fait à" placeholder="Ex. Dakar" value={v.fait_a} onChange={(e) => maj({ fait_a: e.target.value })} />
                 <div>
                   <p className="block text-sm font-bold text-black">Le</p>
                   <p className="mt-1 border-2 border-transparent py-2.5 text-base text-black">{new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}</p>
@@ -418,7 +345,7 @@ export default function DroitImage() {
               </div>
               <div>
                 <p className="mb-1 text-sm font-bold text-black">
-                  {majeur ? "Votre signature" : "Signature du parent ou tuteur"}<span className="ml-0.5 text-[#F16E00]">*</span>
+                  {pourMoi ? "Signature de la personne concernée" : "Votre signature (représentant légal)"}<span className="ml-0.5 text-[#F16E00]">*</span>
                 </p>
                 <SignaturePad ref={signature} onChange={(ok) => { setSigne(ok); if (ok) setErreur(""); }} />
               </div>
@@ -437,7 +364,7 @@ export default function DroitImage() {
                 {envoi ? <><Loader2 className="h-5 w-5 animate-spin" /> Enregistrement…</> : "Signer et envoyer"}
               </button>
               <p className="text-center text-xs text-neutral-500">
-                En signant, vous recevez une autorisation en PDF, à votre nom, avec la date et l&apos;heure de la signature.
+                En signant, vous acceptez le texte de l&apos;autorisation ci-dessus. Vous recevez ensuite l&apos;autorisation en PDF.
               </p>
             </Bloc>
           </form>
