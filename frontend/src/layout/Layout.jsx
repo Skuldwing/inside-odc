@@ -12,6 +12,7 @@ export default function Layout() {
   const { isAdmin, isTeamOdc } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
+  const isXalette = location.pathname.startsWith("/cm-xalette");
 
   /* Le titre de l'en-tete etait derive du chemin d'URL : une application en
      francais affichait donc "Activities" et "Dashboard". Les libelles sont
@@ -109,7 +110,7 @@ export default function Layout() {
       <TopNav onOpenSearch={() => setSearchOpen(true)} />
 
       <div>
-        <main className="app-main">
+        <main className={isXalette ? "app-main app-main-xalette" : "app-main"}>
           <div key={location.pathname} className="anim-page-enter">
             {/* Une erreur dans une page reste dans la page : le menu et
                 l'en-tête restent utilisables, et l'écran dit ce qui s'est
