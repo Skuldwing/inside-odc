@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Palette, Upload, Image as ImageIcon, X, Loader2, Link2 } from "lucide-react";
+import { Upload, Image as ImageIcon, X, Loader2, Link2 } from "lucide-react";
 
 /* Une image téléversée telle quelle pèse souvent plusieurs mégaoctets. Elle
    alourdissait chaque ouverture du formulaire, WhatsApp renonçait à l'afficher
@@ -81,7 +81,7 @@ function ChampImage({ id, libelle, valeur, onChange, largeurMax, format, plafond
 
   return (
     <div>
-      <label htmlFor={id} className="text-xs font-medium text-slate-500">{libelle}</label>
+      <label htmlFor={id} className="text-xs font-bold text-slate-700 dark:text-slate-300">{libelle}</label>
       {valeur ? (
         <div
           data-depot-image
@@ -144,6 +144,38 @@ function ChampImage({ id, libelle, valeur, onChange, largeurMax, format, plafond
   );
 }
 
+/* Un croquis de chaque mise en page : on voit où l'image se pose avant de
+   la choisir. */
+function Croquis({ mode, actif }) {
+  const trait = actif ? "#000000" : "#a3a3a3";
+  const image = actif ? "#FF7900" : "#d4d4d4";
+  return (
+    <svg viewBox="0 0 60 40" className="h-10 w-full" aria-hidden="true">
+      {mode === "fond" && <rect x="0" y="0" width="60" height="40" fill={image} />}
+      <rect x="16" y="4" width="28" height="32" fill="#ffffff" stroke={trait} strokeWidth="1.5" />
+      {mode === "bandeau" && <rect x="16" y="4" width="28" height="8" fill={image} />}
+      {mode === "affiche" && <rect x="16" y="4" width="28" height="16" fill={image} />}
+      <rect x="20" y={mode === "affiche" ? 23 : mode === "bandeau" ? 16 : 9} width="14" height="2.5" fill={trait} />
+      <rect x="20" y={mode === "affiche" ? 28 : mode === "bandeau" ? 22 : 15} width="20" height="2" fill="#d4d4d4" />
+    </svg>
+  );
+}
+
+function Carte({ numero, titre, aide, children }) {
+  return (
+    <section className="space-y-3 border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex items-start gap-3">
+        {numero && <span className="flex h-6 w-6 shrink-0 items-center justify-center bg-black text-xs font-bold text-white">{numero}</span>}
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">{titre}</h3>
+          {aide && <p className="mt-0.5 text-xs text-slate-500">{aide}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export default function FormBrandingPanel({ settings, title, description, onChange }) {
   /* Chaque changement s'applique aux réglages du moment, et non à ceux
      de l'affichage où il a commencé : une image se prépare pendant une à
@@ -153,77 +185,55 @@ export default function FormBrandingPanel({ settings, title, description, onChan
   const mode = settings?.image_mode || "bandeau";
   const couleur = settings?.primary_color || "#0f766e";
   const image = settings?.header_image_url;
+  const nomImage = { fond: "Image du fond de scène", affiche: "Affiche", bandeau: "Image du bandeau" }[mode];
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
-        <p className="font-medium text-slate-900 inline-flex items-center gap-2">
-          <Palette className="w-4 h-4 text-orange-500" />
-          Branding / Theme
-        </p>
-
-        {/* Couleur principale */}
-        <div>
-          <label className="text-xs font-medium text-slate-500">Couleur principale</label>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`w-7 h-7 rounded-full border-2 transition-transform hover:scale-110 ${settings?.primary_color === c ? "border-slate-800 scale-110" : "border-transparent"}`}
-                style={{ backgroundColor: c }}
-                onClick={() => set({ primary_color: c })}
-                title={c}
-              />
-            ))}
-            <div className="relative">
-              <input
-                type="color"
-                className="w-7 h-7 rounded-full cursor-pointer border border-slate-200 p-0.5"
-                value={couleur}
-                onChange={(e) => set({ primary_color: e.target.value })}
-                title="Couleur personnalisee"
-              />
-            </div>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Couleur actuelle : <span className="font-mono">{couleur}</span></p>
+    <div className="space-y-4">
+      {/* Le fond (ou l'image principale) et le logo sont deux réglages
+          séparés, dans deux cadres distincts. Ils se suivaient dans un même
+          bloc, le choix « Fond de scène » posé juste au-dessus du logo : une
+          nouvelle image de fond finissait dans le logo, et l'ancien fond
+          restait en place. */}
+      <Carte
+        numero="1"
+        titre="Fond de scène ou image principale"
+        aide="Choisissez d'abord où l'image se place, puis l'image elle-même."
+      >
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Place de l'image">
+          {MODES_IMAGE.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.value}
+              onClick={() => set({ image_mode: m.value })}
+              className={`border-2 p-2 text-center text-xs font-bold transition-colors ${
+                mode === m.value ? "border-black bg-orange-50 text-black dark:border-white dark:bg-slate-800 dark:text-white" : "border-slate-300 text-slate-600 hover:border-slate-500 dark:border-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Croquis mode={m.value} actif={mode === m.value} />
+              <span className="mt-1 block">{m.label}</span>
+            </button>
+          ))}
         </div>
-
-        {/* Image : affiche, bandeau ou fond de scène */}
+        <p className="text-xs text-slate-500">{MODES_IMAGE.find((m) => m.value === mode)?.aide}</p>
         <ChampImage
           id="image-formulaire"
-          libelle="Image du formulaire"
+          libelle={nomImage}
           valeur={image}
           onChange={(v) => set({ header_image_url: v })}
           largeurMax={mode === "fond" ? 1600 : 1200}
           format="image/jpeg"
           plafond={PLAFOND_IMAGE}
-          aide="Affiche, visuel de l'événement, photo… (JPEG, PNG)"
+          aide="Visuel de l'événement, photo, affiche… (JPEG, PNG)"
         />
-        {image && (
-          <div>
-            <p className="text-xs font-medium text-slate-500">Affichage de l&apos;image</p>
-            <div className="mt-1 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Affichage de l'image">
-              {MODES_IMAGE.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m.value}
-                  onClick={() => set({ image_mode: m.value })}
-                  className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                    mode === m.value ? "border-orange-500 bg-orange-50 text-orange-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">{MODES_IMAGE.find((m) => m.value === mode)?.aide}</p>
-          </div>
-        )}
+      </Carte>
 
-        {/* Logo */}
+      <Carte
+        numero="2"
+        titre="Logo"
+        aide="Un petit visuel au-dessus du titre, dans le cadre blanc — un logo de partenaire par exemple. Ce n'est pas le fond : pour changer le fond, utilisez le cadre 1."
+      >
         <ChampImage
           id="logo-formulaire"
           libelle="Logo"
@@ -234,43 +244,72 @@ export default function FormBrandingPanel({ settings, title, description, onChan
           plafond={PLAFOND_LOGO}
           aide="PNG avec fond transparent de préférence"
         />
+      </Carte>
 
-        {/* Texte bouton */}
+      <Carte numero="3" titre="Couleur et bouton">
         <div>
-          <label className="text-xs font-medium text-slate-500">Texte du bouton d&apos;envoi</label>
-          <input className="input mt-1 text-sm" value={settings?.submit_label || ""}
+          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">Couleur principale</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {PRESET_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`h-7 w-7 border-2 transition-transform hover:scale-110 ${settings?.primary_color === c ? "scale-110 border-black dark:border-white" : "border-transparent"}`}
+                style={{ backgroundColor: c }}
+                onClick={() => set({ primary_color: c })}
+                title={c}
+                aria-label={`Couleur ${c}`}
+              />
+            ))}
+            <input
+              type="color"
+              className="h-7 w-7 cursor-pointer border border-slate-300 p-0.5"
+              value={couleur}
+              onChange={(e) => set({ primary_color: e.target.value })}
+              title="Couleur personnalisée"
+            />
+            <span className="font-mono text-xs text-slate-500">{couleur}</span>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="texte-bouton" className="text-xs font-bold text-slate-700 dark:text-slate-300">Texte du bouton d&apos;envoi</label>
+          <input id="texte-bouton" className="input mt-1 text-sm" value={settings?.submit_label || ""}
             placeholder="Envoyer" onChange={(e) => set({ submit_label: e.target.value })} />
         </div>
-      </div>
+      </Carte>
 
       {/* Aperçu */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="font-medium text-slate-900 mb-3 text-sm inline-flex items-center gap-2">
-          <ImageIcon className="h-4 w-4 text-orange-500" /> Aperçu rapide
+      <section className="border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+        <p className="mb-3 inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+          <ImageIcon className="h-4 w-4 text-orange-500" /> Aperçu
         </p>
         <div
-          className="police-formulaire overflow-hidden rounded-xl border border-slate-100 bg-cover bg-center"
-          style={image && mode === "fond" ? { backgroundImage: `url("${image}")`, padding: "14px" } : undefined}
+          className="police-formulaire overflow-hidden border border-slate-200 bg-slate-100 bg-cover bg-center"
+          style={image && mode === "fond" ? { backgroundImage: `url("${image}")`, padding: "18px" } : { padding: "18px" }}
         >
-          <div className={image && mode === "fond" ? "overflow-hidden rounded-lg bg-white/95 shadow" : ""}>
-            {image && mode === "bandeau" && <img src={image} alt="" className="h-24 w-full object-cover" />}
+          <div className="mx-auto max-w-sm overflow-hidden bg-white shadow">
+            <div className="h-1.5" style={{ backgroundColor: couleur }} />
+            {image && mode === "bandeau" && <img src={image} alt="" className="h-20 w-full object-cover" />}
             {image && mode === "affiche" && <img src={image} alt="" className="block h-auto w-full" />}
-            {!image && <div className="h-12 w-full" style={{ backgroundColor: couleur, opacity: 0.15 }} />}
-            <div className="p-4 space-y-2">
+            <div className="space-y-2 p-4">
               {settings?.logo_url && (
-                <img src={settings.logo_url} alt="Logo" className="h-8 object-contain" />
+                <div className="flex items-center gap-2">
+                  <img src={settings.logo_url} alt="Logo" className="h-8 object-contain" />
+                  <span className="bg-black px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Logo</span>
+                </div>
               )}
-              <p className="font-semibold text-slate-900 text-sm">{title || "Titre du formulaire"}</p>
-              <p className="text-xs text-slate-500">{description || "Description du formulaire"}</p>
-              <div className="h-px bg-slate-100 my-2" />
-              <button type="button" className="w-full rounded-lg py-2 text-white text-sm font-medium"
-                style={{ backgroundColor: couleur }}>
+              <p className="text-sm font-bold text-slate-900">{title || "Titre du formulaire"}</p>
+              <p className="line-clamp-2 text-xs text-slate-500">{String(description || "Description du formulaire").replace(/<[^>]+>/g, " ")}</p>
+              <div className="w-full py-2 text-center text-sm font-bold" style={{ backgroundColor: couleur, color: "#ffffff" }}>
                 {settings?.submit_label || "Envoyer"}
-              </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+        <p className="mt-2 text-xs text-slate-500">
+          {image && mode === "fond" ? "Le fond de scène occupe toute la page, derrière le cadre blanc." : !image ? "Aucune image principale : la page garde un fond uni." : ""}
+        </p>
+      </section>
     </div>
   );
 }
