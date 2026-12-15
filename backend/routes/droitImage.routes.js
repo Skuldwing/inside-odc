@@ -9,7 +9,7 @@ const { sendEmail } = require("../services/mail");
 const { composerEmail } = require("./emailTemplates.routes");
 const { droitImagePret } = require("../migrations/droitImage");
 const {
-  TEXTE_VERSION, LIENS_REPRESENTANT, texteAutorisation, signatureValide, nouvelleReference, nouveauJeton,
+  TEXTE_VERSION, LIENS_REPRESENTANT, EVENEMENT_GENERIQUE, texteAutorisation, signatureValide, nouvelleReference, nouveauJeton,
   pdfAutorisation, nomPropre, prenomPropre,
 } = require("../services/droitImage");
 
@@ -72,26 +72,28 @@ function evenementPublic(a) {
 
 /* ===== PUBLIC ===== */
 
-/* Les événements du moment : ceux d'hier, d'aujourd'hui et de demain, ou en
-   cours. C'est ce qu'il faut à quelqu'un qui scanne le QR code sur place ;
-   la liste complète des activités n'a pas à être publique. */
-router.get("/public/evenements", async (_req, res) => {
-  try {
-    const { rows } = await pool.query(
-      `SELECT id, title, activity_date, location
-         FROM activities
-        WHERE activity_date IS NOT NULL
-          AND COALESCE(date_fin, activity_date) >= (CURRENT_DATE - INTERVAL '1 day')
-          AND activity_date <= (CURRENT_DATE + INTERVAL '1 day')
-        ORDER BY activity_date, title
-        LIMIT 40`
-    );
-    res.json({ evenements: rows.map(evenementPublic), liens_representant: LIENS_REPRESENTANT });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Erreur serveur" });
+/* L'événement, tel que l'organisateur l'a fixé en créant le QR code :
+     — générique : une autorisation pour les activités et événements de
+       l'ODC en général, sans en nommer un ;
+     — une activité de la plateforme (son numéro) ;
+     — un événement écrit à la main (nom, date et lieu facultatifs).
+   La personne qui signe ne le choisit pas : elle le lit. */
+async function evenementDemande(b) {
+  if (b.generique === true) {
+    return { generique: true, activity_id: null, evenement: EVENEMENT_GENERIQUE, evenement_date: null };
   }
-});
+  const activiteId = Number(b.activity_id);
+  if (Number.isInteger(activiteId) && activiteId > 0) {
+    const { rows } = await pool.query("SELECT id, title, activity_date, location FROM activities WHERE id = $1", [activiteId]);
+    if (rows[0]) {
+      const e = evenementPublic(rows[0]);
+      return { generique: false, activity_id: e.id, evenement: champ([e.titre, e.lieu].filter(Boolean).join(", ")), evenement_date: e.date };
+    }
+    return { generique: false, activity_id: null, evenement: "", evenement_date: null };
+  }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.evenement_date || "")) ? b.evenement_date : null;
+  return { generique: false, activity_id: null, evenement: champ(b.evenement), evenement_date: date };
+}
 
 /* L'événement d'un QR code propre à une activité. */
 router.get("/public/evenements/:id", async (req, res) => {
@@ -109,8 +111,10 @@ router.get("/public/evenements/:id", async (req, res) => {
 
 /* Le texte que la personne lit avant de signer : le même que celui du PDF,
    rempli avec ce qu'elle a saisi. Rien n'est enregistré. */
-router.post("/public/texte", limiteEnvoi, (req, res) => {
+router.post("/public/texte", limiteEnvoi, async (req, res) => {
   const b = req.body || {};
+  let ev;
+  try { ev = await evenementDemande(b); } catch { ev = { generique: false, evenement: "", evenement_date: null }; }
   res.json({
     version: TEXTE_VERSION,
     blocs: texteAutorisation({
@@ -120,8 +124,9 @@ router.post("/public/texte", limiteEnvoi, (req, res) => {
       representant_nom: champ(b.representant_nom, 80),
       representant_prenom: champ(b.representant_prenom, 80),
       representant_lien: champ(b.representant_lien, 40),
-      evenement: champ(b.evenement),
-      evenement_date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.evenement_date || "")) ? b.evenement_date : null,
+      generique: ev.generique,
+      evenement: ev.evenement,
+      evenement_date: ev.evenement_date,
       autorise_photo: Boolean(b.autorise_photo),
       autorise_video: Boolean(b.autorise_video),
       autorise_voix: Boolean(b.autorise_voix),
@@ -149,23 +154,8 @@ router.post("/public", limiteEnvoi, async (req, res) => {
       autorise_video: Boolean(b.autorise_video),
       autorise_voix: Boolean(b.autorise_voix),
       fait_a: champ(b.fait_a, 80),
-      evenement: champ(b.evenement),
-      evenement_date: null,
-      activity_id: null,
+      ...(await evenementDemande(b)),
     };
-
-    /* L'événement : une activité de la plateforme, ou un intitulé libre. */
-    const activiteId = Number(b.activity_id);
-    if (Number.isInteger(activiteId) && activiteId > 0) {
-      const { rows } = await pool.query("SELECT id, title, activity_date, location FROM activities WHERE id = $1", [activiteId]);
-      if (rows[0]) {
-        const e = evenementPublic(rows[0]);
-        d.activity_id = e.id;
-        d.evenement = champ([e.titre, e.lieu].filter(Boolean).join(", "));
-        d.evenement_date = e.date;
-      }
-    }
-    if (!d.activity_id && /^\d{4}-\d{2}-\d{2}$/.test(String(b.evenement_date || ""))) d.evenement_date = b.evenement_date;
 
     const manque = [];
     if (!d.evenement) manque.push("l'événement");
@@ -195,14 +185,14 @@ router.post("/public", limiteEnvoi, async (req, res) => {
     const { rows } = await pool.query(
       `INSERT INTO droits_image (reference, jeton, activity_id, evenement, evenement_date, majeur, nom, prenom, telephone, email,
          adresse, representant_nom, representant_prenom, representant_lien, autorise_photo, autorise_video, autorise_voix,
-         fait_a, signature_png, texte_version, pdf, ip, user_agent, signe_le)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+         fait_a, signature_png, texte_version, pdf, ip, user_agent, signe_le, generique)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
        RETURNING id`,
       [reference, jeton, d.activity_id, d.evenement, d.evenement_date, majeur, nomPropre(d.nom), prenomPropre(d.prenom),
         d.telephone, d.email || null, d.adresse || null, d.representant_nom ? nomPropre(d.representant_nom) : null,
         d.representant_prenom ? prenomPropre(d.representant_prenom) : null, d.representant_lien || null,
         d.autorise_photo, d.autorise_video, d.autorise_voix, d.fait_a, signature, TEXTE_VERSION, pdf,
-        req.ip || null, String(req.headers["user-agent"] || "").slice(0, 300) || null, signeLe]
+        req.ip || null, String(req.headers["user-agent"] || "").slice(0, 300) || null, signeLe, d.generique]
     );
 
     /* La copie par e-mail : un plus, jamais une condition. Un envoi qui
@@ -266,7 +256,7 @@ router.use(authMiddleware, requireTeamOdc);
 
 const COLONNES_LISTE = `d.id, d.reference, d.activity_id, d.evenement, d.evenement_date, d.majeur, d.nom, d.prenom, d.telephone, d.email,
   d.representant_nom, d.representant_prenom, d.representant_lien, d.autorise_photo, d.autorise_video, d.autorise_voix,
-  d.fait_a, d.texte_version, d.copie_envoyee, d.signe_le, d.retire_le, d.retire_par_nom, d.retire_motif`;
+  d.fait_a, d.texte_version, d.copie_envoyee, d.generique, d.signe_le, d.retire_le, d.retire_par_nom, d.retire_motif`;
 
 router.get("/", async (req, res) => {
   try {

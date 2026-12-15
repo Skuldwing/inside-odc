@@ -50,6 +50,9 @@ async function ensureDroitImage() {
       retire_motif            TEXT
     )
   `);
+  /* Une autorisation générique couvre les activités et événements de l'ODC
+     en général, sans en nommer un. */
+  await pool.query("ALTER TABLE droits_image ADD COLUMN IF NOT EXISTS generique BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS droits_image_signe_idx ON droits_image (signe_le DESC)");
   await pool.query("CREATE INDEX IF NOT EXISTS droits_image_activite_idx ON droits_image (activity_id)");
 }

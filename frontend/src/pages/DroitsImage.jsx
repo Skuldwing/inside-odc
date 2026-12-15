@@ -47,19 +47,52 @@ function Medias({ a }) {
   );
 }
 
-/* Le QR code : le lien général, ou celui d'une activité. */
+/* Le QR code. L'organisateur fixe l'événement ici ; la personne qui signe
+   le lit, sans pouvoir le changer :
+     — générique : une autorisation pour les activités et événements de
+       l'ODC en général, valable cinq ans à partir de la signature ;
+     — une activité de la plateforme ;
+     — un événement écrit à la main (nom, date et lieu facultatifs). */
+const MODES_QR = [
+  ["generique", "Générique"],
+  ["activite", "Une activité"],
+  ["ecrit", "Je l'écris"],
+];
+
 function FenetreQr({ onClose }) {
   const toast = useToast();
+  const [mode, setMode] = useState("generique");
   const [activites, setActivites] = useState([]);
   const [activite, setActivite] = useState("");
+  const [nom, setNom] = useState("");
+  const [date, setDate] = useState("");
+  const [lieu, setLieu] = useState("");
   const [qr, setQr] = useState("");
-  const lien = `${window.location.origin}/droit-image${activite ? `?activite=${activite}` : ""}`;
   const choisie = activites.find((a) => String(a.id) === activite);
+
+  const lien = useMemo(() => {
+    const base = `${window.location.origin}/droit-image`;
+    if (mode === "activite" && activite) return `${base}?activite=${activite}`;
+    if (mode === "ecrit" && nom.trim()) {
+      const p = new URLSearchParams({ evenement: nom.trim() });
+      if (date) p.set("date", date);
+      if (lieu.trim()) p.set("lieu", lieu.trim());
+      return `${base}?${p.toString()}`;
+    }
+    return mode === "generique" ? base : "";
+  }, [mode, activite, nom, date, lieu]);
+
+  const sousTitre = mode === "activite" && choisie
+    ? `${choisie.titre} — ${dateCourte(choisie.date)}`
+    : mode === "ecrit" && nom.trim()
+      ? [nom.trim(), dateCourte(date), lieu.trim()].filter(Boolean).join(" — ")
+      : "Orange Digital Center — scannez pour signer";
 
   useEffect(() => {
     api.get("/droit-image/activites").then((r) => setActivites(r.data || [])).catch(() => {});
   }, []);
   useEffect(() => {
+    if (!lien) { setQr(""); return; }
     QRCode.toDataURL(lien, { width: 480, margin: 1, errorCorrectionLevel: "M" }).then(setQr).catch(() => setQr(""));
   }, [lien]);
 
@@ -72,39 +105,74 @@ function FenetreQr({ onClose }) {
     <Modal open onClose={onClose} title="QR code et lien" maxWidth="max-w-xl">
       <div className="space-y-4">
         <div>
-          <label htmlFor="qr-activite" className="text-sm font-bold text-slate-900 dark:text-white">Pour quel événement ?</label>
-          <select id="qr-activite" className="input mt-1 text-sm" value={activite} onChange={(e) => setActivite(e.target.value)}>
-            <option value="">Lien général — la personne choisit l&apos;événement du jour</option>
+          <p className="text-sm font-bold text-slate-900 dark:text-white">Pour quel événement ?</p>
+          <div className="segment mt-1.5" role="group" aria-label="Type d'autorisation">
+            {MODES_QR.map(([valeur, libelle]) => (
+              <button
+                key={valeur}
+                type="button"
+                onClick={() => setMode(valeur)}
+                className={`segment-bouton ${mode === valeur ? "segment-bouton-actif" : ""}`}
+              >
+                {libelle}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-slate-500">
+            {mode === "generique" && "Une autorisation pour toutes les activités et tous les événements de l'ODC, valable cinq ans : le QR code à garder affiché à l'accueil."}
+            {mode === "activite" && "L'événement est celui d'une activité de la plateforme : son nom, sa date et son lieu s'affichent tels quels."}
+            {mode === "ecrit" && "Un événement qui n'est pas dans la plateforme : écrivez son nom, et sa date et son lieu si vous les avez."}
+          </p>
+        </div>
+
+        {mode === "activite" && (
+          <select className="input text-sm" value={activite} onChange={(e) => setActivite(e.target.value)} aria-label="Activité">
+            <option value="">— Choisir une activité —</option>
             {activites.map((a) => (
               <option key={a.id} value={a.id}>{dateCourte(a.date)} — {a.titre}</option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-slate-500">
-            {activite
-              ? "Ce QR code remplit l'événement d'avance : idéal à projeter ou à imprimer pour cette activité."
-              : "Le lien général sert pour tous les événements : à garder affiché à l'accueil, sur une tablette ou une affiche."}
-          </p>
-        </div>
+        )}
+        {mode === "ecrit" && (
+          <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+            <input className="input text-sm" placeholder="Nom de l'événement (ex. Gala de fin d'année)" value={nom} onChange={(e) => setNom(e.target.value)} aria-label="Nom de l'événement" maxLength={200} />
+            <input type="date" className="input text-sm" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date (facultatif)" />
+            <input className="input text-sm sm:col-span-2" placeholder="Lieu (facultatif)" value={lieu} onChange={(e) => setLieu(e.target.value)} aria-label="Lieu (facultatif)" maxLength={120} />
+          </div>
+        )}
+
         <div className="flex flex-col items-center gap-3 border border-slate-300 bg-white p-4">
-          {qr ? <img src={qr} alt="QR code du formulaire de droit à l'image" className="h-56 w-56" /> : <div className="h-56 w-56 bg-slate-100" />}
-          <p className="break-all text-center font-mono text-xs text-slate-600">{lien}</p>
+          {qr ? <img src={qr} alt="QR code du formulaire de droit à l'image" className="h-56 w-56" /> : (
+            <div className="flex h-56 w-56 items-center justify-center bg-slate-100 px-6 text-center text-sm text-slate-500">
+              {mode === "activite" ? "Choisissez une activité." : "Écrivez le nom de l'événement."}
+            </div>
+          )}
+          {lien && <p className="break-all text-center font-mono text-xs text-slate-600">{lien}</p>}
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
-          <button type="button" onClick={copier} className="btn-secondary py-2 text-sm"><Copy className="h-4 w-4" /> Copier le lien</button>
+          <button type="button" onClick={copier} disabled={!lien} className="btn-secondary py-2 text-sm"><Copy className="h-4 w-4" /> Copier le lien</button>
           <button
             type="button"
             onClick={() => telechargerAfficheQr({
               dataUrl: qr,
               titre: "Autorisation de droit à l'image",
-              date: choisie ? `${choisie.titre} — ${dateCourte(choisie.date)}` : "Orange Digital Center — scannez pour signer",
-              nomFichier: `droit-image-qr${activite ? `-${activite}` : ""}.png`,
+              date: sousTitre,
+              nomFichier: `droit-image-qr${mode === "activite" && activite ? `-${activite}` : mode === "ecrit" ? "-evenement" : ""}.png`,
             })}
             disabled={!qr}
             className="btn-secondary py-2 text-sm"
           >
             <Download className="h-4 w-4" /> Affiche (PNG)
           </button>
-          <a href={lien} target="_blank" rel="noopener noreferrer" className="btn-primary py-2 text-sm"><ExternalLink className="h-4 w-4" /> Ouvrir</a>
+          <a
+            href={lien || undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={!lien}
+            className={`btn-primary py-2 text-sm ${lien ? "" : "pointer-events-none opacity-50"}`}
+          >
+            <ExternalLink className="h-4 w-4" /> Ouvrir
+          </a>
         </div>
       </div>
     </Modal>
@@ -272,8 +340,13 @@ export default function DroitsImage() {
                   )}
                 </div>
                 <div className="min-w-0 text-sm">
-                  <p className="truncate font-semibold text-slate-800 dark:text-slate-200" title={a.evenement}>{a.evenement}</p>
-                  <p className="text-xs text-slate-500">{dateCourte(a.evenement_date)}{a.copie_envoyee ? " · copie envoyée par e-mail" : ""}</p>
+                  <p className="truncate font-semibold text-slate-800 dark:text-slate-200" title={a.evenement}>
+                    {a.generique ? "Autorisation générale" : a.evenement}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {a.generique ? `Tous les événements ODC, jusqu'au ${dateCourte(new Date(new Date(a.signe_le).setFullYear(new Date(a.signe_le).getFullYear() + 5)).toISOString())}` : dateCourte(a.evenement_date)}
+                    {a.copie_envoyee ? " · copie envoyée par e-mail" : ""}
+                  </p>
                 </div>
                 <Medias a={a} />
                 <p className="text-xs text-slate-600 dark:text-slate-300">

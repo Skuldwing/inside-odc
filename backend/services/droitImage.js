@@ -38,6 +38,9 @@ const CONTACT_DONNEES = String(process.env.DROIT_IMAGE_CONTACT || IDENTITE.conta
 
 const LIENS_REPRESENTANT = ["Mère", "Père", "Tuteur ou tutrice légal(e)"];
 
+/* L'intitulé d'une autorisation générique, qui ne nomme pas d'événement. */
+const EVENEMENT_GENERIQUE = "Activités et événements de l’Orange Digital Center";
+
 function texte(v, max = 200) {
   return String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -90,15 +93,23 @@ function texteAutorisation(d) {
   const lesquels = d.autorise_voix ? "lesquels" : "lesquelles";
   const sujet = majeur ? "mon image" : "l’image de mon enfant";
   const sujetVoix = majeur ? "mon image et/ou ma voix" : "l’image et/ou la voix de mon enfant";
+  const generique = d.generique === true;
   const evenement = texte(d.evenement, 200) || "[événement]";
   const quand = d.evenement_date ? `, le ${dateLongue(d.evenement_date)}` : "";
+  /* Générique : aucun événement nommé ; les cinq ans courent de la
+     signature, et non d'une date d'événement. */
+  const prises = generique
+    ? `Les photographies, vidéos et/ou enregistrements réalisés lors des activités et événements organisés par ou avec ${BENEFICIAIRE_COURT} pendant la durée de la présente autorisation`
+    : `Les photographies, vidéos et/ou enregistrements réalisés lors de l’événement « ${evenement} »${quand}, organisé par ou avec ${BENEFICIAIRE_COURT},`;
+  const depart = generique ? "la date de signature" : "la date de l’événement";
+  const partenaires = generique ? "les partenaires de ses activités" : "les partenaires de l’événement";
 
   const blocs = [];
   blocs.push({
     type: "paragraphe",
     texte: majeur
-      ? `Je soussigné(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et les partenaires de l’événement agissant pour le compte de ${BENEFICIAIRE_COURT} :`
-      : `Je soussigné(e) ${representant}, agissant en qualité de ${lien} et de représentant(e) légal(e) de l’enfant mineur(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et les partenaires de l’événement agissant pour le compte de ${BENEFICIAIRE_COURT} :`,
+      ? `Je soussigné(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`
+      : `Je soussigné(e) ${representant}, agissant en qualité de ${lien} et de représentant(e) légal(e) de l’enfant mineur(e) ${personne}, autorise par la présente ${BENEFICIAIRE} (ci-après « ${BENEFICIAIRE_COURT} »), ainsi que les entités du groupe Orange et ${partenaires} agissant pour le compte de ${BENEFICIAIRE_COURT} :`,
   });
   blocs.push({
     type: "puce",
@@ -111,13 +122,13 @@ function texteAutorisation(d) {
   blocs.push({ type: "intertitre", texte: "Objet de l’utilisation" });
   blocs.push({
     type: "paragraphe",
-    texte: `Les photographies, vidéos et/ou enregistrements réalisés lors de l’événement « ${evenement} »${quand}, organisé par ou avec ${BENEFICIAIRE_COURT}, pourront être utilisés pour présenter, promouvoir et rendre compte des activités et des programmes de ${BENEFICIAIRE_COURT} (formations, accompagnement, événements), à l’exclusion de toute exploitation commerciale de ${sujet} en tant que telle (ci-après les « Fins autorisées »).`,
+    texte: `${prises} pourront être utilisés pour présenter, promouvoir et rendre compte des activités et des programmes de ${BENEFICIAIRE_COURT} (formations, accompagnement, événements), à l’exclusion de toute exploitation commerciale de ${sujet} en tant que telle (ci-après les « Fins autorisées »).`,
   });
 
   blocs.push({ type: "intertitre", texte: "Durée et droits accordés" });
   blocs.push({
     type: "paragraphe",
-    texte: `J’accorde ces droits à titre gratuit, pour une durée de ${DUREE_ANS === 5 ? "cinq (5)" : DUREE_ANS} ans à compter de la date de l’événement : reproduire, diffuser, adapter (recadrage, montage, sous-titrage) et exploiter ces photographies, vidéos et/ou enregistrements aux Fins autorisées, au Sénégal et à l’étranger. Les contenus publiés pendant cette période peuvent demeurer accessibles dans les publications et archives existantes au-delà de ce terme, sans nouvelle diffusion.`,
+    texte: `J’accorde ces droits à titre gratuit, pour une durée de ${DUREE_ANS === 5 ? "cinq (5)" : DUREE_ANS} ans à compter de ${depart} : reproduire, diffuser, adapter (recadrage, montage, sous-titrage) et exploiter ces photographies, vidéos et/ou enregistrements aux Fins autorisées, au Sénégal et à l’étranger. Les contenus publiés pendant cette période peuvent demeurer accessibles dans les publications et archives existantes au-delà de ce terme, sans nouvelle diffusion.`,
   });
 
   blocs.push({ type: "intertitre", texte: "Moyens de diffusion" });
@@ -306,6 +317,7 @@ function pdfAutorisation(d) {
 module.exports = {
   TEXTE_VERSION,
   CONTACT_DONNEES,
+  EVENEMENT_GENERIQUE,
   LIENS_REPRESENTANT,
   texteAutorisation,
   signatureValide,

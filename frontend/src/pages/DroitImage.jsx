@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Camera, Video, Mic, Check, ChevronDown, Download, RotateCcw, AlertCircle, CalendarDays, MapPin, ShieldCheck, Loader2,
@@ -8,9 +8,13 @@ import SignaturePad from "../components/SignaturePad";
 /**
  * Autorisation de droit à l'image — la page publique.
  *
- * Un lien et un QR code fixes, valables pour tous les événements ; un QR
- * code propre à une activité (« ?activite=ID ») remplit l'événement
- * d'avance. La personne dit qui est photographié (elle, ou son enfant
+ * L'événement est fixé par l'organisateur, dans le lien du QR code : il ne
+ * se choisit pas ici. Trois cas :
+ *   — /droit-image : autorisation générique, pour les activités et
+ *     événements de l'ODC en général ;
+ *   — ?activite=ID : une activité de la plateforme ;
+ *   — ?evenement=Nom&date=AAAA-MM-JJ&lieu=… : un événement écrit à la main.
+ * La personne dit qui est photographié (elle, ou son enfant
  * mineur), ce qu'elle autorise, lit le texte, signe. Le serveur produit le
  * PDF de l'autorisation et, si une adresse est donnée, l'envoie en copie.
  *
@@ -82,15 +86,19 @@ function Saisie({ id, libelle, aide, obligatoire, ...props }) {
 export default function DroitImage() {
   const [params] = useSearchParams();
   const activiteParam = Number(params.get("activite")) || null;
+  const evenementParam = (params.get("evenement") || "").trim().slice(0, 200);
+  const dateParam = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") || "") ? params.get("date") : null;
+  const lieuParam = (params.get("lieu") || "").trim().slice(0, 120);
 
-  const [chargement, setChargement] = useState(true);
-  const [evenements, setEvenements] = useState([]);
-  const [liens, setLiens] = useState(["Mère", "Père", "Tuteur ou tutrice légal(e)"]);
-  const [evenementFixe, setEvenementFixe] = useState(null);
-  /* L'événement choisi : l'id d'une activité, ou « autre » (saisie libre). */
-  const [choix, setChoix] = useState("");
-  const [autreNom, setAutreNom] = useState("");
-  const [autreDate, setAutreDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [chargement, setChargement] = useState(Boolean(activiteParam));
+  const liens = ["Mère", "Père", "Tuteur ou tutrice légal(e)"];
+  /* L'événement fixé par le lien : { type, titre, date, lieu, id }. */
+  const [evenement, setEvenement] = useState(() => {
+    if (activiteParam) return null;
+    if (evenementParam) return { type: "ecrit", titre: evenementParam, date: dateParam, lieu: lieuParam };
+    return { type: "generique", titre: "Activités et événements de l’Orange Digital Center" };
+  });
+  const [lienInvalide, setLienInvalide] = useState(false);
   const [v, setV] = useState(VIDE);
   const [texte, setTexte] = useState(null);
   const [texteOuvert, setTexteOuvert] = useState(false);
@@ -103,33 +111,21 @@ export default function DroitImage() {
 
   useEffect(() => {
     document.title = "Autorisation de droit à l'image — Orange Digital Center";
-    (async () => {
-      try {
-        const liste = await lire("/droit-image/public/evenements");
-        setEvenements(liste.evenements || []);
-        if (Array.isArray(liste.liens_representant) && liste.liens_representant.length) setLiens(liste.liens_representant);
-        if (activiteParam) {
-          try {
-            const e = await lire(`/droit-image/public/evenements/${activiteParam}`);
-            setEvenementFixe(e);
-            setChoix(String(e.id));
-          } catch { /* activité inconnue : on propose la liste */ }
-        } else if ((liste.evenements || []).length === 1) {
-          setChoix(String(liste.evenements[0].id));
-        }
-      } catch (e) {
-        setErreur(e.message);
-      } finally {
-        setChargement(false);
-      }
-    })();
+    if (!activiteParam) return;
+    lire(`/droit-image/public/evenements/${activiteParam}`)
+      .then((e) => setEvenement({ type: "activite", id: e.id, titre: e.titre, date: e.date, lieu: e.lieu }))
+      .catch(() => setLienInvalide(true))
+      .finally(() => setChargement(false));
   }, [activiteParam]);
 
-  const evenementChoisi = useMemo(() => {
-    if (choix === "autre") return { titre: autreNom.trim(), date: autreDate, id: null };
-    const e = evenementFixe && String(evenementFixe.id) === choix ? evenementFixe : evenements.find((x) => String(x.id) === choix);
-    return e ? { titre: [e.titre, e.lieu].filter(Boolean).join(", "), date: e.date, id: e.id } : null;
-  }, [choix, autreNom, autreDate, evenements, evenementFixe]);
+  /* Ce qui part au serveur pour désigner l'événement. */
+  const champsEvenement = () => {
+    if (!evenement) return {};
+    if (evenement.type === "generique") return { generique: true };
+    if (evenement.type === "activite") return { activity_id: evenement.id };
+    return { evenement: [evenement.titre, evenement.lieu].filter(Boolean).join(", "), evenement_date: evenement.date };
+  };
+  const generique = evenement?.type === "generique";
 
   const maj = (patch) => setV((p) => ({ ...p, ...patch }));
 
@@ -142,7 +138,7 @@ export default function DroitImage() {
       const t = await lire("/droit-image/public/texte", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...v, evenement: evenementChoisi?.titre || "", evenement_date: evenementChoisi?.date || null }),
+        body: JSON.stringify({ ...v, ...champsEvenement() }),
       });
       setTexte(t);
     } catch (e) {
@@ -152,7 +148,7 @@ export default function DroitImage() {
 
   const manques = () => {
     const m = [];
-    if (!evenementChoisi?.titre) m.push("l'événement");
+    if (!evenement || lienInvalide) m.push("un lien valide (demandez un nouveau QR code à l'équipe)");
     if (!v.nom.trim() || !v.prenom.trim()) m.push(v.majeur ? "vos nom et prénom" : "les nom et prénom de l'enfant");
     if (!v.majeur && (!v.representant_nom.trim() || !v.representant_prenom.trim())) m.push("vos nom et prénom");
     if (!v.majeur && !v.representant_lien) m.push("votre lien avec l'enfant");
@@ -185,9 +181,7 @@ export default function DroitImage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ...v,
-          activity_id: evenementChoisi.id,
-          evenement: evenementChoisi.titre,
-          evenement_date: evenementChoisi.date,
+          ...champsEvenement(),
           signature: image,
         }),
       });
@@ -264,54 +258,27 @@ export default function DroitImage() {
               vous pouvez la retirer à tout moment.
             </section>
 
-            {/* 1. L'événement */}
-            <Bloc numero="1" titre="L'événement">
+            {/* 1. L'événement — fixé par le lien, il se lit, il ne se choisit pas. */}
+            <Bloc numero="1" titre={generique ? "Pour quoi ?" : "L'événement"}>
               {chargement ? (
                 <p className="flex items-center gap-2 text-sm text-neutral-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>
-              ) : evenementFixe && choix === String(evenementFixe.id) ? (
-                <div className="border-l-4 border-[#FF7900] bg-neutral-100 px-4 py-3">
-                  <p className="font-bold text-black">{evenementFixe.titre}</p>
-                  <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-neutral-600">
-                    {evenementFixe.date && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{dateLongue(evenementFixe.date)}</span>}
-                    {evenementFixe.lieu && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{evenementFixe.lieu}</span>}
-                  </p>
-                  <button type="button" onClick={() => setChoix("")} className="mt-2 text-xs font-bold text-neutral-700 underline">
-                    Ce n&apos;est pas le bon événement ?
-                  </button>
-                </div>
+              ) : lienInvalide ? (
+                <p className="flex items-start gap-2 border-l-4 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800" role="alert">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  Ce lien ne correspond à aucun événement. Demandez un nouveau QR code à l&apos;équipe de l&apos;Orange Digital Center.
+                </p>
               ) : (
-                <div className="space-y-2" role="radiogroup" aria-label="Événement">
-                  {evenements.map((e) => (
-                    <button
-                      key={e.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={choix === String(e.id)}
-                      onClick={() => setChoix(String(e.id))}
-                      className={`flex w-full items-start gap-3 border-2 px-4 py-3 text-left transition-colors ${choix === String(e.id) ? "border-black bg-[#FFF6EE]" : "border-neutral-300 hover:border-neutral-500"}`}
-                    >
-                      <span className={`mt-1 h-4 w-4 shrink-0 rounded-full border-2 ${choix === String(e.id) ? "border-[#FF7900] bg-[#FF7900]" : "border-neutral-400"}`} />
-                      <span>
-                        <span className="block font-bold text-black">{e.titre}</span>
-                        <span className="block text-sm text-neutral-600">{[dateLongue(e.date), e.lieu].filter(Boolean).join(" · ")}</span>
-                      </span>
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={choix === "autre"}
-                    onClick={() => setChoix("autre")}
-                    className={`flex w-full items-center gap-3 border-2 px-4 py-3 text-left font-bold transition-colors ${choix === "autre" ? "border-black bg-[#FFF6EE]" : "border-neutral-300 hover:border-neutral-500"}`}
-                  >
-                    <span className={`h-4 w-4 shrink-0 rounded-full border-2 ${choix === "autre" ? "border-[#FF7900] bg-[#FF7900]" : "border-neutral-400"}`} />
-                    {evenements.length ? "Un autre événement" : "Indiquer l'événement"}
-                  </button>
-                  {choix === "autre" && (
-                    <div className="grid gap-3 border-l-4 border-neutral-300 pl-4 sm:grid-cols-[1fr_auto]">
-                      <Saisie id="ev-nom" libelle="Nom de l'événement" obligatoire value={autreNom} onChange={(e) => setAutreNom(e.target.value)} placeholder="Ex. Orange Summer Challenge — finale" />
-                      <Saisie id="ev-date" libelle="Date" obligatoire type="date" value={autreDate} onChange={(e) => setAutreDate(e.target.value)} />
-                    </div>
+                <div className="border-l-4 border-[#FF7900] bg-neutral-100 px-4 py-3">
+                  <p className="font-bold text-black">{evenement.titre}</p>
+                  {generique ? (
+                    <p className="mt-0.5 text-sm text-neutral-600">
+                      Une seule autorisation, valable pour les activités et événements de l&apos;Orange Digital Center pendant cinq ans.
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-neutral-600">
+                      {evenement.date && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{dateLongue(evenement.date)}</span>}
+                      {evenement.lieu && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{evenement.lieu}</span>}
+                    </p>
                   )}
                 </div>
               )}
@@ -410,7 +377,7 @@ export default function DroitImage() {
                   <p className="flex items-center gap-2 font-bold text-black"><ShieldCheck className="h-4 w-4 text-[#F16E00]" aria-hidden="true" /> En bref</p>
                   <ul className="list-disc space-y-0.5 pl-5">
                     <li>Pour présenter et promouvoir les activités de l&apos;Orange Digital Center (réseaux sociaux, site, presse, rapports).</li>
-                    <li>Gratuit, pendant cinq ans. Aucune vente de {majeur ? "votre image" : "l'image de votre enfant"}.</li>
+                    <li>Gratuit, pendant cinq ans{generique ? " à compter d'aujourd'hui" : ""}. Aucune vente de {majeur ? "votre image" : "l'image de votre enfant"}.</li>
                     <li>Rien qui puisse porter atteinte à la dignité ou à la réputation.</li>
                     <li>Vous pouvez retirer votre accord à tout moment pour l&apos;avenir.</li>
                   </ul>
