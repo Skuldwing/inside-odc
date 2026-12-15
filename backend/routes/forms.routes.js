@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const express = require("express");
 const XLSX = require("xlsx");
 const pool = require("../db");
@@ -426,7 +427,10 @@ router.get("/public/:slug/apercu", async (req, res) => {
        par sa propre adresse. Le logo à défaut. */
     let image = httpOuRien(settings.header_image_url);
     if (!image && IMAGE_DATA.test(settings.header_image_url)) {
-      image = `${adresseApi(req)}/forms/public/${encodeURIComponent(form.slug)}/image`;
+      /* L'adresse change avec l'image : WhatsApp et Facebook gardent une
+         image par adresse, longtemps. Avec une adresse fixe, un nouveau fond
+         de scène ne remplaçait jamais l'ancien dans les aperçus partagés. */
+      image = `${adresseApi(req)}/forms/public/${encodeURIComponent(form.slug)}/image?v=${empreinteImage(settings.header_image_url)}`;
     }
     if (!image) image = httpOuRien(settings.logo_url);
     res.set("Cache-Control", "public, max-age=300");
@@ -441,6 +445,11 @@ router.get("/public/:slug/apercu", async (req, res) => {
   }
 });
 
+/* Une empreinte courte de l'image : elle change dès que l'image change. */
+function empreinteImage(valeur) {
+  return crypto.createHash("sha1").update(String(valeur || "")).digest("hex").slice(0, 12);
+}
+
 router.get("/public/:slug/image", async (req, res) => {
   try {
     const form = await formulairePublie(req.params.slug);
@@ -452,7 +461,13 @@ router.get("/public/:slug/image", async (req, res) => {
     if (!m) return res.status(404).end();
     const octets = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
     res.set("Content-Type", m[1].toLowerCase().replace("image/jpg", "image/jpeg"));
-    res.set("Cache-Control", "public, max-age=3600");
+    /* Demandée avec l'empreinte de l'image actuelle, l'image ne changera
+       jamais à cette adresse : elle peut se garder longtemps. Sans
+       empreinte, ou avec celle d'une ancienne image, cinq minutes au plus. */
+    res.set(
+      "Cache-Control",
+      req.query.v && req.query.v === empreinteImage(url) ? "public, max-age=31536000, immutable" : "public, max-age=300"
+    );
     res.set("Content-Length", String(octets.length));
     res.send(octets);
   } catch (err) {
