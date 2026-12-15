@@ -191,6 +191,12 @@ export default function FormulaireEditor() {
   const [erreurs, setErreurs] = useState([]);
   const [brouillonLe, setBrouillonLe] = useState("");
   const [editor, setEditor] = useState(createEditor());
+  /* L'état tel qu'il est enregistré sur le serveur. Tant que l'éditeur en
+     diffère, rien n'est enregistré : on le dit, et l'on retient la personne
+     qui s'en va. Sans cela, une image changée puis abandonnée sans clic sur
+     « Enregistrer » revenait à l'ancienne à la réouverture, sans un mot. */
+  const base = useRef(null);
+  const [enregistreLe, setEnregistreLe] = useState(null);
   const [pageActive, setPageActive] = useState(1);
   /* Ce qu'on modifie dans le panneau de droite : l'accueil, une page, ou un
      élément du formulaire (question ou titre de section). */
@@ -201,6 +207,40 @@ export default function FormulaireEditor() {
   const page = pages.includes(pageActive) ? pageActive : pages[0];
   const sections = useMemo(() => sectionsDeLaPage(champs, page), [champs, page]);
   const nbQuestions = champs.filter((c) => !estSection(c)).length;
+  const modifie = Boolean(editor.id) && base.current !== null && editor !== base.current;
+
+  /* Fermer l'onglet ou recharger avec des changements non enregistrés : le
+     navigateur demande confirmation. */
+  useEffect(() => {
+    if (!modifie) return undefined;
+    const retenir = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", retenir);
+    return () => window.removeEventListener("beforeunload", retenir);
+  }, [modifie]);
+
+  /* Une image lâchée à côté de la zone prévue : le navigateur l'ouvrait à la
+     place de l'éditeur, et les changements en cours étaient perdus. */
+  useEffect(() => {
+    const bloquer = (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); };
+    window.addEventListener("dragover", bloquer);
+    window.addEventListener("drop", bloquer);
+    return () => {
+      window.removeEventListener("dragover", bloquer);
+      window.removeEventListener("drop", bloquer);
+    };
+  }, []);
+
+  const quitter = async () => {
+    if (modifie) {
+      const ok = await confirm({
+        title: "Quitter sans enregistrer ?",
+        body: "Vos derniers changements (images, questions, réglages) ne sont pas enregistrés : le formulaire garderait sa version précédente.",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    navigate("/formulaires");
+  };
 
   /* Le numéro de chaque question dans l'ordre de lecture du formulaire. */
   const numeros = useMemo(() => {
@@ -220,7 +260,7 @@ export default function FormulaireEditor() {
           const fields = Array.isArray(form.fields) && form.fields.length
             ? form.fields.map((f, i) => migrateField(f, i))
             : [createField("text", 1)];
-          setEditor({
+          const charge = {
             id: form.id,
             title: form.title || "",
             description: form.description || "",
@@ -234,7 +274,10 @@ export default function FormulaireEditor() {
               close_at: isoToLocalDateTime(form?.settings?.close_at),
             },
             submissions_count: Number(form.submissions_count || 0),
-          });
+          };
+          base.current = charge;
+          setEditor(charge);
+          setEnregistreLe(null);
           setSubmissions([]);
           const premiere = fields.find((f) => !estSection(f));
           setPageActive(premiere ? numeroDePage(premiere) : 1);
@@ -401,7 +444,11 @@ export default function FormulaireEditor() {
     try {
       await api.delete(`/forms/${editor.id}/submissions/${sid}`);
       setSubmissions((prec) => prec.filter((s) => s.id !== sid));
-      setEditor((prec) => ({ ...prec, submissions_count: Math.max(0, (prec.submissions_count || 0) - 1) }));
+      setEditor((prec) => {
+        const suivant = { ...prec, submissions_count: Math.max(0, (prec.submissions_count || 0) - 1) };
+        if (base.current === prec) base.current = suivant;
+        return suivant;
+      });
     } catch { toast.error("La suppression de la réponse a échoué."); }
   };
 
@@ -458,7 +505,12 @@ export default function FormulaireEditor() {
       }
       if (editor.id) {
         const res = await api.put(`/forms/${editor.id}`, payload);
-        setEditor((prec) => ({ ...prec, slug: res.data?.slug || prec.slug }));
+        setEditor((prec) => {
+          const suivant = { ...prec, slug: res.data?.slug || prec.slug };
+          base.current = suivant;
+          return suivant;
+        });
+        setEnregistreLe(new Date());
         toast.success("Formulaire enregistré.");
       } else {
         const res = await api.post("/forms", payload);
@@ -726,7 +778,7 @@ export default function FormulaireEditor() {
         style={{ top: "var(--app-header-h, 0px)" }}
       >
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={() => navigate("/formulaires")} className="icon-btn" title="Retour aux formulaires">
+          <button type="button" onClick={quitter} className="icon-btn" title="Retour aux formulaires">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </button>
           <div className="min-w-0 flex-1 basis-60">
@@ -764,6 +816,16 @@ export default function FormulaireEditor() {
             <a href={`/f/${editor.slug}`} target="_blank" rel="noopener noreferrer" className="btn-secondary px-3 py-2 text-sm">
               <Eye className="h-4 w-4" aria-hidden="true" /> Aperçu
             </a>
+          )}
+          {editor.id && (
+            <span className={`flex items-center gap-1.5 text-xs font-bold ${modifie ? "text-amber-700 dark:text-amber-400" : "text-slate-500"}`} role="status">
+              <span className={`h-2 w-2 ${modifie ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
+              {modifie
+                ? "Modifications non enregistrées"
+                : enregistreLe
+                  ? `Enregistré à ${enregistreLe.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
+                  : "À jour"}
+            </span>
           )}
           <button type="submit" className="btn-primary px-4 py-2 text-sm" disabled={saving}>
             <Save className="h-4 w-4" aria-hidden="true" />
