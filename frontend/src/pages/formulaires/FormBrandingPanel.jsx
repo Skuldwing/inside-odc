@@ -136,7 +136,11 @@ function ChampImage({ id, libelle, valeur, onChange, largeurMax, format, plafond
 }
 
 export default function FormBrandingPanel({ settings, title, description, onChange }) {
-  const set = (patch) => onChange({ ...settings, ...patch });
+  /* Chaque changement s'applique aux réglages du moment, et non à ceux
+     de l'affichage où il a commencé : une image se prépare pendant une à
+     trois secondes, et ce qu'on change entre-temps (le mode d'affichage,
+     l'autre image) ne doit pas être écrasé à son arrivée. */
+  const set = (patch) => onChange((actuels) => ({ ...actuels, ...patch }));
   const mode = settings?.image_mode || "bandeau";
   const couleur = settings?.primary_color || "#0f766e";
   const image = settings?.header_image_url;

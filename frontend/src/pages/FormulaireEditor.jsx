@@ -30,6 +30,15 @@ const ONGLETS = [
   { id: "reponses", label: "Réponses", Icon: BarChart3 },
 ];
 
+/* La limite d'un envoi au serveur (backend/index.js, JSON_BODY_LIMIT), avec
+   une marge pour l'enveloppe de la requête. */
+const LIMITE_ENVOI = 1000 * 1024;
+
+function messageTropLourd(poids) {
+  const ko = poids ? ` (${Math.round(poids / 1024)} Ko pour ${Math.round(LIMITE_ENVOI / 1024)} Ko permis)` : "";
+  return `Le formulaire est trop lourd pour être enregistré${ko} : rien n'a été enregistré, l'ancienne version reste en place. Allégez l'image du formulaire ou le logo (une image plus petite), puis enregistrez de nouveau.`;
+}
+
 function useGrandEcran() {
   const requete = "(min-width: 1024px)";
   const [grand, setGrand] = useState(() => typeof window !== "undefined" && window.matchMedia(requete).matches);
@@ -437,6 +446,16 @@ export default function FormulaireEditor() {
           jump_rules: Array.isArray(f.jump_rules) ? f.jump_rules : [],
         })),
       };
+      /* Le serveur refuse un envoi de plus d'un mégaoctet. Les images sont
+         rangées dans le formulaire lui-même : on prévient avant d'envoyer,
+         plutôt que de laisser l'ancienne version en place sans dire
+         pourquoi. */
+      const poids = new Blob([JSON.stringify(payload)]).size;
+      if (poids > LIMITE_ENVOI) {
+        setErreurs([{ message: messageTropLourd(poids) }]);
+        setOnglet("apparence");
+        return;
+      }
       if (editor.id) {
         const res = await api.put(`/forms/${editor.id}`, payload);
         setEditor((prec) => ({ ...prec, slug: res.data?.slug || prec.slug }));
@@ -448,7 +467,12 @@ export default function FormulaireEditor() {
         navigate(res.data?.id ? `/formulaires/${res.data.id}/edit` : "/formulaires", { replace: true });
       }
     } catch (err) {
-      toast.error(err?.response?.data?.error || "L'enregistrement du formulaire a échoué.");
+      if (err?.response?.status === 413) {
+        setErreurs([{ message: messageTropLourd() }]);
+        setOnglet("apparence");
+      } else {
+        toast.error(err?.response?.data?.error || "L'enregistrement du formulaire a échoué : vos modifications ne sont pas enregistrées.");
+      }
     } finally { setSaving(false); }
   };
 
@@ -828,7 +852,7 @@ export default function FormulaireEditor() {
               settings={editor.settings}
               title={editor.title}
               description={editor.description}
-              onChange={(settings) => setEditor((p) => ({ ...p, settings }))}
+              onChange={(maj) => setEditor((p) => ({ ...p, settings: typeof maj === "function" ? maj(p.settings) : maj }))}
             />
           )}
           {onglet === "settings" && (
