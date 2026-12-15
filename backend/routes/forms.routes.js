@@ -436,7 +436,7 @@ router.get("/public/:slug/apercu", async (req, res) => {
     res.set("Cache-Control", "public, max-age=300");
     res.json({
       titre: form.title,
-      description: String(form.description || "").replace(/\s+/g, " ").trim().slice(0, 300),
+      description: texteBrut(form.description).slice(0, 300),
       image,
     });
   } catch (err) {
@@ -444,6 +444,23 @@ router.get("/public/:slug/apercu", async (req, res) => {
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
+
+/* L'introduction est du HTML (éditeur de texte riche) : l'aperçu d'un lien
+   n'en veut que le texte. Les balises s'affichaient telles quelles
+   (« <p>Dans le cadre… ») sous le titre dans WhatsApp. */
+function texteBrut(html) {
+  return String(html || "")
+    .replace(/<(br|\/p|\/div|\/li)\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 /* Une empreinte courte de l'image : elle change dès que l'image change. */
 function empreinteImage(valeur) {

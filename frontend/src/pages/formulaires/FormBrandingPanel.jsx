@@ -83,10 +83,19 @@ function ChampImage({ id, libelle, valeur, onChange, largeurMax, format, plafond
     <div>
       <label htmlFor={id} className="text-xs font-medium text-slate-500">{libelle}</label>
       {valeur ? (
-        <div className="mt-1 flex items-center gap-3 rounded-xl border border-slate-200 p-2">
+        <div
+          data-depot-image
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); choisir(e.dataTransfer.files?.[0]); }}
+          className="mt-1 flex items-center gap-3 rounded-xl border border-slate-200 p-2"
+        >
           <img src={valeur} alt="" className="h-14 w-20 shrink-0 rounded-lg bg-slate-50 object-contain" />
           <div className="min-w-0 flex-1 text-xs text-slate-500">
-            {estLien ? <span className="block truncate">{valeur}</span> : "Image téléversée"}
+            {enCours
+              ? <span className="inline-flex items-center gap-1.5 font-semibold text-orange-700"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Préparation de la nouvelle image…</span>
+              : estLien
+                ? <span className="block truncate">{valeur}</span>
+                : <span>Image téléversée · {Math.round((valeur.length * 3) / 4 / 1024)} Ko<span className="block text-slate-400">Glissez une autre image ici pour la remplacer.</span></span>}
           </div>
           <button type="button" onClick={() => entree.current?.click()} className="text-xs font-medium text-orange-700 hover:underline">
             Remplacer
