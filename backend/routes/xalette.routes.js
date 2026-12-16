@@ -129,16 +129,39 @@ router.get('/archive/folders/:id/items', async (req, res) => {
   try { const result = await pool.query(`SELECT id,folder_id,kind,title,body,filename,mime_type,file_size,created_at,updated_at FROM xalette_archive_items WHERE folder_id=$1 ORDER BY created_at DESC,id DESC`, [req.params.id]); res.json(result.rows); }
   catch (error) { console.error('[XALLETTE ARCHIVE ITEMS]', error); res.status(500).json({ error: "Impossible de charger les éléments." }); }
 });
-const archiveUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_CONTENT_SIZE }, fileFilter: (_req,file,cb) => {
+const MAX_ARCHIVE_FILES = 5;
+const archiveUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_CONTENT_SIZE, files: MAX_ARCHIVE_FILES }, fileFilter: (_req,file,cb) => {
   const ok = /^(image\/|video\/|application\/(pdf|msword|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation))$)/i.test(file.mimetype || '');
   cb(ok ? null : Object.assign(new Error('Formats acceptés : images, vidéos, PDF, Word ou PowerPoint.'), { status: 400 }), ok);
 } });
-function receiveArchiveFile(req,res,next) { archiveUpload.single('file')(req,res,(error) => { if (!error) return next(); return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Le fichier dépasse 25 Mo.' : error.message || 'Fichier invalide.' }); }); }
-router.post('/archive/folders/:id/items/file', receiveArchiveFile, async (req,res) => {
-  if (!req.file) return res.status(400).json({ error: 'Choisis un fichier.' });
-  const title = String(req.body.title || req.file.originalname).trim().slice(0,180);
-  try { const result = await pool.query(`INSERT INTO xalette_archive_items (folder_id,kind,title,filename,mime_type,file_size,file_data,uploaded_by) SELECT $1,'file',$2,$3,$4,$5,$6,$7 WHERE EXISTS(SELECT 1 FROM xalette_archive_folders WHERE id=$1) RETURNING id,folder_id,kind,title,filename,mime_type,file_size,created_at,updated_at`, [req.params.id,title,path.basename(req.file.originalname || 'fichier'),req.file.mimetype,req.file.size,req.file.buffer,req.user.id]); if (!result.rowCount) return res.status(404).json({ error: 'Dossier introuvable.' }); res.status(201).json(result.rows[0]); }
-  catch (error) { console.error('[XALLETTE ARCHIVE FILE]',error); res.status(500).json({ error: "Impossible d'enregistrer le fichier." }); }
+function receiveArchiveFiles(req,res,next) { archiveUpload.array('files', MAX_ARCHIVE_FILES)(req,res,(error) => { if (!error) return next(); const message = error.code === 'LIMIT_FILE_SIZE' ? 'Un fichier dépasse 25 Mo.' : error.code === 'LIMIT_FILE_COUNT' ? `Choisis ${MAX_ARCHIVE_FILES} fichiers maximum par envoi.` : error.message || 'Fichier invalide.'; return res.status(400).json({ error: message }); }); }
+router.post('/archive/folders/:id/items/files', receiveArchiveFiles, async (req,res) => {
+  if (!req.files?.length) return res.status(400).json({ error: 'Choisis au moins un fichier.' });
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const folder = await client.query('SELECT id FROM xalette_archive_folders WHERE id=$1', [req.params.id]);
+    if (!folder.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Dossier introuvable.' }); }
+    const saved = [];
+    for (const file of req.files) {
+      const filename = path.basename(file.originalname || 'fichier');
+      const title = path.basename(filename, path.extname(filename)).slice(0, 180) || 'Fichier';
+      const result = await client.query(
+        `INSERT INTO xalette_archive_items (folder_id,kind,title,filename,mime_type,file_size,file_data,uploaded_by)
+         VALUES ($1,'file',$2,$3,$4,$5,$6,$7)
+         RETURNING id,folder_id,kind,title,filename,mime_type,file_size,created_at,updated_at`,
+        [req.params.id,title,filename,file.mimetype,file.size,file.buffer,req.user.id],
+      );
+      saved.push(result.rows[0]);
+    }
+    await client.query('COMMIT');
+    res.status(201).json(saved);
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    console.error('[XALLETTE ARCHIVE FILES]',error);
+    res.status(500).json({ error: "Impossible d'enregistrer les fichiers." });
+  } finally { client?.release(); }
 });
 router.post('/archive/folders/:id/items/text', async (req,res) => {
   const title=String(req.body.title||'').trim().slice(0,180), body=String(req.body.body||'').trim().slice(0,50000);
