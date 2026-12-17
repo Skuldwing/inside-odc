@@ -1045,6 +1045,16 @@ pool.query(`
   }
 })();
 
+/* ── Formulaires mis en activité : réponses à traiter avant de compter ── */
+(async () => {
+  try {
+    await require("./migrations/formulaireActivite").formulaireActivitePret();
+    console.log("Migration OK: formulaires mis en activité");
+  } catch (e) {
+    console.error("Migration formulaires mis en activité ECHOUEE :", e.message);
+  }
+})();
+
 /* ── Droit à l'image : autorisations signées en ligne ── */
 (async () => {
   try {

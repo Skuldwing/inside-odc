@@ -4,12 +4,15 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft, Eye, Save, Plus, Heading2, Layers, ArrowUp, ArrowDown, Copy, Trash2,
   Lock, Flag, CornerDownRight, Hammer, Palette, Settings, BarChart3, BookOpen,
-  MousePointerClick, AlertCircle, FileText,
+  MousePointerClick, AlertCircle, FileText, QrCode, CalendarCheck, ListChecks,
 } from "lucide-react";
 import api from "../api";
 import FormBrandingPanel from "./formulaires/FormBrandingPanel";
 import FormSettingsPanel from "./formulaires/FormSettingsPanel";
 import FormSubmissionsPanel from "./formulaires/FormSubmissionsPanel";
+import FenetreQrFormulaire from "./formulaires/FenetreQrFormulaire";
+import MiseEnActivite from "./formulaires/MiseEnActivite";
+import TraiterListe from "./formulaires/TraiterListe";
 import { PanneauQuestion, PanneauSection, PanneauPage, PanneauPresentation } from "./formulaires/Panneaux";
 import { useToast, useConfirm } from "../components/ui";
 import { FORM_EDITOR_DRAFT_KEY, FIELD_TYPES, typeDeChamp, TYPES_A_OPTIONS } from "./formulaires/constants";
@@ -184,6 +187,13 @@ export default function FormulaireEditor() {
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [onglet, setOnglet] = useState("construction");
+  /* Le formulaire mis en activité : son activité, ses réponses en attente de
+     traitement, et la fenêtre ouverte (« qr », « activite », « traiter »).
+     Hors de l'état de l'éditeur : ce ne sont pas des modifications à
+     enregistrer. */
+  const [activite, setActivite] = useState(null);
+  const [aTraiter, setATraiter] = useState(0);
+  const [fenetre, setFenetre] = useState(null);
   const [submissions, setSubmissions] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
   const [exportingFormat, setExportingFormat] = useState("");
@@ -277,6 +287,8 @@ export default function FormulaireEditor() {
           };
           base.current = charge;
           setEditor(charge);
+          setActivite(form.activite || null);
+          setATraiter(Number(form.a_traiter || 0));
           setEnregistreLe(null);
           setSubmissions([]);
           const premiere = fields.find((f) => !estSection(f));
@@ -817,6 +829,28 @@ export default function FormulaireEditor() {
               <Eye className="h-4 w-4" aria-hidden="true" /> Aperçu
             </a>
           )}
+          {editor.id && editor.slug && (
+            <button type="button" onClick={() => setFenetre("qr")} className="btn-secondary px-3 py-2 text-sm" title="QR code du formulaire">
+              <QrCode className="h-4 w-4" aria-hidden="true" /> QR code
+            </button>
+          )}
+          {editor.id && (
+            <button
+              type="button"
+              onClick={() => setFenetre("activite")}
+              className="btn-secondary max-w-[16rem] px-3 py-2 text-sm"
+              title={activite ? `Activité : ${activite.title}` : "Rattacher ce formulaire à une activité"}
+            >
+              <CalendarCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{activite ? activite.title : "Mettre en activité"}</span>
+            </button>
+          )}
+          {editor.id && activite && aTraiter > 0 && (
+            <button type="button" onClick={() => setFenetre("traiter")} className="btn-secondary border-orange-400 px-3 py-2 text-sm text-orange-800">
+              <ListChecks className="h-4 w-4" aria-hidden="true" /> Traiter la liste
+              <span className="bg-orange-600 px-1.5 text-xs font-bold text-white">{aTraiter}</span>
+            </button>
+          )}
           {editor.id && (
             <span className={`flex items-center gap-1.5 text-xs font-bold ${modifie ? "text-amber-700 dark:text-amber-400" : "text-slate-500"}`} role="status">
               <span className={`h-2 w-2 ${modifie ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
@@ -922,6 +956,8 @@ export default function FormulaireEditor() {
           )}
           {onglet === "reponses" && (editor.id ? (
             <FormSubmissionsPanel
+              enActivite={Boolean(activite)}
+              onTraiter={activite && aTraiter > 0 ? () => setFenetre("traiter") : null}
               formFields={champs}
               submissions={submissions}
               submissionsLoading={submissionsLoading}
@@ -936,6 +972,32 @@ export default function FormulaireEditor() {
             </div>
           ))}
         </div>
+      )}
+
+      {fenetre === "qr" && (
+        <FenetreQrFormulaire form={{ title: editor.title, slug: editor.slug, status: base.current?.status || editor.status }} activite={activite} onClose={() => setFenetre(null)} />
+      )}
+      {fenetre === "activite" && (
+        <MiseEnActivite
+          form={{ id: editor.id, title: editor.title }}
+          activite={activite}
+          onClose={() => setFenetre(null)}
+          onLie={(a) => { setActivite(a); setFenetre(null); }}
+        />
+      )}
+      {fenetre === "traiter" && (
+        <TraiterListe
+          formId={editor.id}
+          onClose={() => setFenetre(null)}
+          onTraite={() => {
+            api.get(`/forms/${editor.id}`).then((r) => setATraiter(Number(r.data?.a_traiter || 0))).catch(() => {});
+            /* L'état « traitée » de chaque réponse a changé. */
+            if (submissions.length) {
+              api.get(`/forms/${editor.id}/submissions`).then((r) => setSubmissions(r.data || [])).catch(() => {});
+            }
+          }}
+          onMettreEnActivite={() => setFenetre("activite")}
+        />
       )}
     </form>
   );

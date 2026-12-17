@@ -24,6 +24,10 @@ export default function FormSubmissionsPanel({
   exportingFormat,
   onExport,
   onDeleteSubmission,
+  /* Formulaire mis en activité : chaque réponse dit si elle est déjà entrée
+     dans la liste de l'activité. */
+  enActivite = false,
+  onTraiter = null,
 }) {
   const [page, setPage] = useState(1);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -52,7 +56,12 @@ export default function FormSubmissionsPanel({
         <p className="text-sm text-slate-600">
           <span className="font-semibold text-slate-900">{submissions.length}</span> reponse{submissions.length !== 1 ? "s" : ""}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {onTraiter && (
+            <button type="button" className="btn-primary text-sm" onClick={onTraiter}>
+              Traiter la liste
+            </button>
+          )}
           <button type="button" className="btn-ghost border text-sm" disabled={exportingFormat === "csv"}
             onClick={() => onExport("csv")}>
             <Download className="w-4 h-4" />
@@ -81,6 +90,7 @@ export default function FormSubmissionsPanel({
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="text-left p-3 text-xs font-semibold text-slate-500 whitespace-nowrap">Date</th>
+                  {enActivite && <th className="text-left p-3 text-xs font-semibold text-slate-500 whitespace-nowrap">Liste</th>}
                   {columns.map((f) => (
                     <th key={f.key} className="text-left p-3 text-xs font-semibold text-slate-500 whitespace-nowrap max-w-[140px]">
                       {f.label}
@@ -93,6 +103,15 @@ export default function FormSubmissionsPanel({
                 {paginated.map((s) => (
                   <tr key={s.id} className={`hover:bg-slate-50 transition-colors ${confirmDeleteId === s.id ? "bg-red-50" : ""}`}>
                     <td className="p-3 text-xs text-slate-500 whitespace-nowrap">{formatDate(s.submitted_at)}</td>
+                    {enActivite && (
+                      <td className="p-3 text-xs whitespace-nowrap">
+                        {s.traitee_le ? (
+                          <span className="bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800" title={`Traitée le ${formatDate(s.traitee_le)}${s.traitee_par_nom ? ` par ${s.traitee_par_nom}` : ""}`}>Dans la liste</span>
+                        ) : (
+                          <span className="bg-orange-100 px-1.5 py-0.5 font-semibold text-orange-800">À traiter</span>
+                        )}
+                      </td>
+                    )}
                     {columns.map((f) => (
                       <td key={f.key} className="p-3 text-xs text-slate-700 max-w-[140px] truncate" title={String(s.values?.[f.key] ?? "")}>
                         {formatValue(s.values?.[f.key])}
