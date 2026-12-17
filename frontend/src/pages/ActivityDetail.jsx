@@ -52,7 +52,7 @@ import RevueDoublons, {
 import StatutValidation from "../components/StatutValidation";
 import FeuillesPresence from "../components/FeuillesPresence";
 import FormulairesActivite from "../components/FormulairesActivite";
-import { qrAutorise } from "../components/PartageEmargement";
+import { qrAutorise, EtatEmargement, motifEmargement } from "../components/PartageEmargement";
 
 /* Une photo trop grande est redessinée à 1920 px au plus, en JPEG : quelques
    centaines de Ko au lieu de plusieurs Mo, et sous la limite du serveur.
@@ -749,15 +749,27 @@ export default function ActivityDetail() {
     img.src = qrDataUrl;
   };
 
-  const toggleEmargement = async () => {
+  /* Le bouton dit l'état d'ensemble (« Ouvrir » quand le lien est fermé,
+     quelle qu'en soit la raison) : il envoie donc ce qu'il affiche. Il
+     basculait la seule fermeture manuelle — sur une activité dont le
+     partenaire a fermé l'émargement, « Ouvrir » la fermait. */
+  const [basculeEmargement, setBasculeEmargement] = useState(false);
+  const toggleEmargement = async (ouvrir = !data?.form?.emargement_actif) => {
     if (!data?.activity) return;
-    const currentFerme = Boolean(data.activity.emargement_ferme_manuellement);
+    const malgreConvention = ouvrir && data.form?.emargement_convention === false;
+    setBasculeEmargement(true);
     try {
-      await api.patch(`/activities/${id}/emargement`, { fermer: !currentFerme });
-      toast.success(currentFerme ? "Émargement rouvert avec succès." : "Émargement fermé manuellement.");
+      await api.patch(`/activities/${id}/emargement`, { ouvrir });
+      toast.success(
+        !ouvrir ? "Émargement fermé pour cette activité."
+          : malgreConvention ? "Émargement ouvert pour cette activité, malgré le réglage du partenaire."
+          : "Émargement ouvert."
+      );
       fetchDetail();
     } catch (err) {
       toast.error(err?.response?.data?.error || "Erreur lors de la mise à jour de l'émargement.");
+    } finally {
+      setBasculeEmargement(false);
     }
   };
 
@@ -1192,6 +1204,24 @@ export default function ActivityDetail() {
      réalisé, sans pouvoir y toucher — comme un lecteur. */
   const enLecture = isViewer || Boolean(activity?.lecture_seule);
   const qrPermis = qrAutorise(role, activity);
+  /* Pourquoi le lien d'émargement est fermé (null : ouvert), et ce qu'on y
+     peut : ce que montrent la fenêtre du QR code et l'onglet du formulaire,
+     au lieu d'un code qui mène à « indisponible ». */
+  const motifFermeture = formInfo.is_open ? null : (motifEmargement(formInfo, isAdmin) || "date");
+  const etatEmargement = (
+    <EtatEmargement
+      motif={motifFermeture}
+      admin={isAdmin}
+      partenaire={activity.partner_name}
+      peutAgir={!enLecture}
+      enCours={basculeEmargement}
+      onOuvrir={() => toggleEmargement(true)}
+    />
+  );
+  /* Le partenaire ne passe pas outre sa propre convention : pas de bouton
+     « Ouvrir » qui lui serait refusé. Fermer, il le peut toujours. */
+  const peutBasculerEmargement = qrPermis
+    && (isAdmin || formInfo.emargement_actif || formInfo.emargement_convention !== false);
 
   const statusColors = {
     planned: "bg-slate-100 border-slate-200 text-slate-600",
@@ -1496,10 +1526,11 @@ export default function ActivityDetail() {
               <Plus className="w-4 h-4" />
               <span>Inscrire un participant</span>
             </button>
-            {qrPermis && (
+            {peutBasculerEmargement && (
             <button
-              onClick={toggleEmargement}
-              className={`btn-ghost border text-xs flex items-center justify-center gap-2 ${
+              onClick={() => toggleEmargement()}
+              disabled={basculeEmargement}
+              className={`btn-ghost border text-xs flex items-center justify-center gap-2 disabled:opacity-50 ${
                 formInfo.emargement_actif ? "text-amber-700 border-amber-300 hover:bg-amber-50" : "text-emerald-700 border-emerald-300 hover:bg-emerald-50"
               }`}
             >
@@ -1595,6 +1626,14 @@ export default function ActivityDetail() {
               <span className={`w-2 h-2 rounded-full ${formInfo.is_open ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
               {formInfo.is_open ? "Formulaire Ouvert" : "Formulaire Fermé"}
             </span>
+            {motifFermeture && (
+              <p className="mt-1 text-[11px] font-semibold text-amber-800">
+                {motifFermeture === "convention" ? "Réglage du partenaire" : motifFermeture === "fermee" ? "Fermé sur l'activité" : "Date passée"}
+              </p>
+            )}
+            {formInfo.is_open && formInfo.emargement_convention === false && isAdmin && (
+              <p className="mt-1 text-[11px] text-slate-600">Ouvert par ODC</p>
+            )}
             {qrPermis && (
               <p className="text-[11px] text-slate-600 mt-0.5 truncate" title={checkinFullUrl}>
                 /checkin/{activity.id}
@@ -2051,6 +2090,8 @@ export default function ActivityDetail() {
                 </span>
               </div>
 
+              {etatEmargement}
+
               {/* Public Link Box */}
               <div className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                 <span className="text-xs font-mono text-slate-600 flex-1 truncate">
@@ -2181,6 +2222,8 @@ export default function ActivityDetail() {
             {/* QR Card */}
             <div className="card p-5 text-center space-y-4">
               <h3 className="font-bold text-slate-900 text-sm">QR Code d&apos;émargement</h3>
+              {motifFermeture ? etatEmargement : (
+              <>
               <p className="text-xs text-slate-500">
                 À projeter en salle ou à imprimer pour la session
               </p>
@@ -2215,6 +2258,8 @@ export default function ActivityDetail() {
                   <span>Copier le lien public</span>
                 </button>
               </div>
+              </>
+              )}
             </div>
             </>
             )}
@@ -3007,6 +3052,8 @@ export default function ActivityDetail() {
 
             <h4 className="font-bold text-slate-900 text-lg">{activity.title}</h4>
 
+            {motifFermeture ? etatEmargement : (
+            <>
             {qrDataUrl && (
               <img
                 src={qrDataUrl}
@@ -3029,6 +3076,8 @@ export default function ActivityDetail() {
                 <span>Copier le lien public</span>
               </button>
             </div>
+            </>
+            )}
           </div>
         </div>
       )}

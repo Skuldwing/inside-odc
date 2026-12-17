@@ -90,8 +90,8 @@ export default function CheckinPage() {
         </div>
         <p className="text-xl font-bold text-slate-800 mb-2">Inscription en ligne indisponible</p>
         <p className="text-sm text-slate-500 max-w-xs">
-          L&apos;inscription par lien n&apos;est pas ouverte pour cette activité. Rapprochez-vous
-          de l&apos;équipe sur place pour être inscrit&middot;e.
+          L&apos;inscription par lien n&apos;est pas ouverte pour cette activité. Signalez-le à
+          l&apos;organisateur — sur place, ou dans la visioconférence — pour être inscrit&middot;e.
         </p>
         <p className="mt-8 text-xs text-slate-500">Inside ODC Sénégal</p>
       </div>

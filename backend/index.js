@@ -41,7 +41,7 @@ const { ensureContactsPartages } = require("./migrations/contactsPartages");
 const { ensureAttestationsEnvoyees } = require("./migrations/attestationsEnvoyees");
 const { ensureAttestationsTerminees } = require("./migrations/attestationsTerminees");
 const { ensureModelesAttestation } = require("./migrations/modelesAttestation");
-const { ensureEmargementPartenaire } = require("./migrations/emargementPartenaire");
+const { emargementPret } = require("./migrations/emargementPartenaire");
 const { ensureIdentitePersonnes } = require("./migrations/identitePersonnes");
 const { ensureIdentitesDistinctes } = require("./migrations/identitesDistinctes");
 const { ensureListeTelleQuelle } = require("./migrations/listeTelleQuelle");
@@ -953,7 +953,7 @@ pool.query(`
 /* ── Emargement par lien et QR code, autorise par partenaire ── */
 (async () => {
   try {
-    await ensureEmargementPartenaire();
+    await emargementPret();
     console.log("Migration OK: emargement par partenaire");
   } catch (e) {
     console.error("Migration emargement par partenaire ECHOUEE :", e.message);
