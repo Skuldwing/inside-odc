@@ -325,7 +325,7 @@ export default function Partenaires() {
                     <span className="mt-0.5 block text-xs text-gray-500">
                       {form.emargement_actif !== false
                         ? "Les activités de ce partenaire peuvent proposer un QR code et un lien d'inscription publics."
-                        : "Le bouton disparaît des activités de ce partenaire, et les liens déjà partagés cessent de fonctionner. Les listes s'alimentent alors par import."}
+                        : "Le QR code et le lien sont fermés sur les activités de ce partenaire, et les liens déjà partagés cessent de fonctionner. Les listes s'alimentent alors par import — sauf sur une activité qu'un administrateur ouvre depuis sa fiche (une formation en ligne, par exemple)."}
                     </span>
                   </span>
                 </label>

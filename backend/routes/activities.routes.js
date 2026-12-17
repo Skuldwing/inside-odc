@@ -18,7 +18,8 @@ const { ensureActivityTasksSchema } = require("../migrations/activityTasks");
 const { ensureActivityAttentionSchema } = require("../migrations/activityAttention");
 const { ensureActivityScheduleSchema } = require("../migrations/activitySchedule");
 const { ensureAttestationsEnvoyees } = require("../migrations/attestationsEnvoyees");
-const { ensureEmargementPartenaire } = require("../migrations/emargementPartenaire");
+const { ensureEmargementPartenaire, emargementPret } = require("../migrations/emargementPartenaire");
+const { EMARGEMENT_ACTIF_SQL, EMARGEMENT_MOTIF_SQL, ouvertALaDate } = require("../services/emargement");
 const { ensureListeTelleQuelle } = require("../migrations/listeTelleQuelle");
 const { feuillesPretes } = require("../migrations/feuillesPresence");
 /* Reunir deux fiches sans rien supprimer : c'est la meme mecanique que la
@@ -251,9 +252,9 @@ router.get("/", authMiddleware, async (req, res) => {
                 doit la retrouver de même. */
              u.partner_id AS coach_partner_id,
              /* Le partenaire peut avoir ferme l'emargement par lien et QR
-                code. Une activite sans partenaire n'est soumise a aucune
-                convention : il y reste ouvert. */
-             (COALESCE(p.emargement_actif, TRUE) AND NOT COALESCE(a.emargement_ferme_manuellement, FALSE)) AS emargement_actif,
+                code ; ODC peut l'ouvrir pour une activite ; elle peut etre
+                fermee a la main (services/emargement.js). */
+             ${EMARGEMENT_ACTIF_SQL} AS emargement_actif,
              COALESCE(ap.participants_count, 0) AS participants_count,
              COALESCE(ap.personnes_distinctes, 0) AS personnes_distinctes,
              COALESCE(ph.photo_count, 0) AS photo_count,
@@ -772,6 +773,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
   try {
     await validationPrete();
     await journalPret();
+    await emargementPret();
     const { id } = req.params;
     const query = `
       SELECT ${ACTIVITY_COLUMNS},
@@ -780,7 +782,10 @@ router.get("/:id", authMiddleware, async (req, res) => {
              p.name AS partner_name,
              d.name AS device_name,
              u.full_name AS coach_name,
-             (COALESCE(p.emargement_actif, TRUE) AND NOT COALESCE(a.emargement_ferme_manuellement, FALSE)) AS emargement_actif,
+             ${EMARGEMENT_ACTIF_SQL} AS emargement_actif,
+             ${EMARGEMENT_MOTIF_SQL} AS emargement_motif,
+             COALESCE(p.emargement_actif, TRUE) AS emargement_convention,
+             COALESCE(a.emargement_ouvert_par_odc, FALSE) AS emargement_ouvert_par_odc,
              COALESCE(ap.participants_count, 0) AS participants_count,
              COALESCE(ap.personnes_distinctes, 0) AS personnes_distinctes,
              COALESCE(ph.photo_count, 0) AS photo_count,
@@ -852,10 +857,11 @@ router.get("/:id", authMiddleware, async (req, res) => {
       [id]
     );
 
-    const deadline = new Date(activity.date_fin || activity.activity_date);
-    deadline.setUTCHours(23, 59, 59, 999);
-    const isOpenByDate = new Date() <= deadline;
+    const isOpenByDate = ouvertALaDate(activity.activity_date, activity.date_fin);
     const is_open = Boolean(activity.emargement_actif) && isOpenByDate;
+    /* Pourquoi le lien est fermé, pour le dire là où on le montre : la
+       fenêtre du QR code affichait un code que la page publique refusait. */
+    const emargementMotif = activity.emargement_motif || (isOpenByDate ? null : "date");
 
     // Définition des champs du formulaire d'émargement standard
     const standardFields = [
@@ -930,6 +936,11 @@ router.get("/:id", authMiddleware, async (req, res) => {
       form: {
         is_open,
         emargement_actif: activity.emargement_actif,
+        /* 'fermee' (sur l'activité), 'convention' (réglage du partenaire),
+           'date' (jour passé) ou null : ouvert. */
+        emargement_motif: emargementMotif,
+        emargement_convention: activity.emargement_convention,
+        emargement_ouvert_par_odc: activity.emargement_ouvert_par_odc,
         checkin_url: `/checkin/${activity.id}`,
         standard_fields: standardFields,
         linked_form: linkedForm,
@@ -1038,20 +1049,58 @@ router.delete("/:id/participants/:participantId", authMiddleware, requireWriteAc
   }
 });
 
-/* ===== BASCULER L'OUVERTURE DE L'ÉMARGEMENT ===== */
+/* ===== OUVRIR OU FERMER L'ÉMARGEMENT D'UNE ACTIVITÉ =====
+ *
+ * { ouvrir: true | false } — explicite. L'écran envoyait l'inverse de la
+ * fermeture manuelle alors qu'il affichait l'état d'ensemble : sur une
+ * activité dont le partenaire a fermé l'émargement, « Ouvrir » la fermait.
+ * ({ fermer } reste compris, pour un onglet resté ouvert sur l'ancienne
+ * version.)
+ *
+ * Ouvrir lève la fermeture manuelle. Si la convention du partenaire ferme
+ * l'émargement, seul un administrateur peut l'ouvrir pour cette activité ;
+ * le partenaire, lui, ne passe pas outre sa propre convention.
+ */
 router.patch("/:id/emargement", authMiddleware, requireWriteAccess, async (req, res) => {
   const { id } = req.params;
-  const { fermer } = req.body;
+  const ouvrir = typeof req.body?.ouvrir === "boolean" ? req.body.ouvrir : !req.body?.fermer;
   try {
-    const actRes = await pool.query("SELECT id, title, partner_id, coach_id FROM activities WHERE id = $1", [id]);
-    if (!actRes.rows.length) return res.status(404).json({ error: "Activité introuvable" });
-    if (!isOwner(req, actRes.rows[0])) return res.status(403).json({ error: "Accès refusé" });
-
-    const updated = await pool.query(
-      "UPDATE activities SET emargement_ferme_manuellement = $1 WHERE id = $2 RETURNING id, emargement_ferme_manuellement",
-      [Boolean(fermer), id]
+    await emargementPret();
+    const actRes = await pool.query(
+      `SELECT a.id, a.title, a.partner_id, a.coach_id,
+              COALESCE(p.emargement_actif, TRUE) AS convention, p.name AS partner_name
+         FROM activities a LEFT JOIN partners p ON p.id = a.partner_id
+        WHERE a.id = $1`,
+      [id]
     );
-    res.json({ success: true, emargement_ferme_manuellement: updated.rows[0].emargement_ferme_manuellement });
+    if (!actRes.rows.length) return res.status(404).json({ error: "Activité introuvable" });
+    const act = actRes.rows[0];
+    if (!isOwner(req, act)) return res.status(403).json({ error: "Accès refusé" });
+
+    const parOdc = ouvrir && !act.convention;
+    if (parOdc && req.user.role !== "admin") {
+      return res.status(403).json({
+        error: "L'émargement par lien et QR code est fermé pour votre structure. Demandez à ODC de l'ouvrir pour cette activité ; en attendant, importez la liste de présence.",
+        motif: "convention",
+      });
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE activities a
+          SET emargement_ferme_manuellement = $2,
+              emargement_ouvert_par_odc = $3
+         FROM activities a0 LEFT JOIN partners p ON p.id = a0.partner_id
+        WHERE a.id = $1 AND a0.id = a.id
+        RETURNING a.emargement_ferme_manuellement, a.emargement_ouvert_par_odc,
+                  ${EMARGEMENT_ACTIF_SQL} AS emargement_actif,
+                  ${EMARGEMENT_MOTIF_SQL} AS emargement_motif`,
+      [id, !ouvrir, parOdc]
+    );
+    logAudit(req, "UPDATE", "activities", id, act.title, {
+      action: ouvrir ? "emargement_ouvert" : "emargement_ferme",
+      ...(parOdc ? { malgre_convention: act.partner_name || true } : {}),
+    });
+    res.json({ success: true, ...rows[0] });
   } catch (err) {
     console.error("[TOGGLE EMARGEMENT]", err);
     res.status(500).json({ error: "Erreur serveur" });

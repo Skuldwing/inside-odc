@@ -4,14 +4,17 @@ const { logAudit } = require("../services/audit");
 const { computeAndStoreReliability } = require("../services/reliability");
 const { clePersonne, memePersonne, normaliser } = require("../services/nomsDoublons");
 const { trierAdresses } = require("../services/adressesValides");
+const { EMARGEMENT_ACTIF_SQL, ouvertALaDate } = require("../services/emargement");
+const { emargementPret } = require("../migrations/emargementPartenaire");
 
 const router = express.Router();
 
-function isFormOpen(activityDate, dateFin) {
-  const deadline = new Date(dateFin || activityDate);
-  deadline.setUTCHours(23, 59, 59, 999);
-  return new Date() <= deadline;
-}
+const isFormOpen = (activityDate, dateFin) => ouvertALaDate(activityDate, dateFin);
+
+/* Les colonnes de l'emargement doivent exister avant la premiere lecture. */
+router.use((req, res, next) => {
+  emargementPret().then(() => next(), next);
+});
 
 /* ── GET /checkin/:activityId — info publique sur l'activite ── */
 router.get("/:activityId", async (req, res) => {
@@ -20,9 +23,10 @@ router.get("/:activityId", async (req, res) => {
     const result = await pool.query(
       `SELECT a.id, a.title, a.description, a.activity_date, a.date_fin, a.location,
               p.name AS partner_name, d.name AS device_name,
-              /* Une activite sans partenaire n'est soumise a aucune convention :
-                 l'emargement y reste ouvert. */
-              (COALESCE(p.emargement_actif, TRUE) AND NOT COALESCE(a.emargement_ferme_manuellement, FALSE)) AS emargement_actif,
+              /* La regle commune (services/emargement.js) : convention du
+                 partenaire, sauf ouverture par ODC, et fermeture sur
+                 l'activite. */
+              ${EMARGEMENT_ACTIF_SQL} AS emargement_actif,
               COALESCE(ap.cnt, 0)::int AS participants_count
        FROM activities a
        LEFT JOIN partners p ON p.id = a.partner_id
@@ -118,7 +122,7 @@ router.post("/:activityId", async (req, res) => {
 
     const actRes = await client.query(
       `SELECT a.id, a.title, a.activity_date, a.date_fin,
-              COALESCE(p.emargement_actif, TRUE) AS emargement_actif
+              ${EMARGEMENT_ACTIF_SQL} AS emargement_actif
          FROM activities a
          LEFT JOIN partners p ON p.id = a.partner_id
         WHERE a.id = $1`,

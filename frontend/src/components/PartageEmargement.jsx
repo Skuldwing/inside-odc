@@ -35,6 +35,72 @@ export function qrAutorise(role, activity) {
 
 const COULEUR_QR = { dark: "#000000", light: "#ffffff" };
 
+/* Le motif de fermeture tel que le serveur le donne (form.emargement_motif),
+   ou déduit des deux drapeaux pour un serveur qui ne le donne pas encore.
+   Pour qui n'est pas administrateur, une activité fermée à la main chez un
+   partenaire dont la convention ferme l'émargement ne se rouvre que par ODC :
+   c'est ce qu'il faut lui dire, pas « Rouvrir ». */
+export function motifEmargement(form, admin = true) {
+  if (!form) return null;
+  if (form.emargement_motif !== undefined) {
+    if (form.emargement_motif === "fermee" && form.emargement_convention === false && !admin) return "convention";
+    return form.emargement_motif;
+  }
+  if (form.emargement_actif === false) return "convention";
+  return form.is_open === false ? "date" : null;
+}
+
+/* Ouvrir l'émargement d'une activité (le serveur dit non si on n'en a pas le
+   droit, et pourquoi). */
+export function ouvrirEmargement(activityId) {
+  return api.patch(`/activities/${activityId}/emargement`, { ouvrir: true });
+}
+
+/**
+ * Pourquoi le QR code et le lien ne mènent à rien, et ce qu'on peut y faire.
+ *
+ * Montré à la place du QR code quand l'émargement est fermé : un code qui
+ * mène à « Inscription en ligne indisponible » ne sert qu'à faire perdre du
+ * temps à une salle entière — ou à une visio.
+ *
+ *   fermee      fermé sur l'activité : son responsable ou ODC le rouvre ;
+ *   convention  le partenaire n'a pas l'émargement par lien : ODC seul peut
+ *               l'ouvrir, pour cette activité ;
+ *   date        le dernier jour est passé.
+ */
+export function EtatEmargement({ motif, admin = false, partenaire = "", peutAgir = false, enCours = false, onOuvrir = null }) {
+  if (!motif) return null;
+  let titre;
+  let texte;
+  let action = null;
+  if (motif === "fermee") {
+    titre = "L'émargement est fermé sur cette activité.";
+    texte = "Le QR code et le lien affichent « Inscription en ligne indisponible » tant qu'il n'est pas rouvert.";
+    if (peutAgir && onOuvrir) action = "Rouvrir l'émargement";
+  } else if (motif === "convention" && admin) {
+    titre = "Fermé par le réglage du partenaire.";
+    texte = `${partenaire ? `« ${partenaire} »` : "Le partenaire de cette activité"} n'a pas l'émargement par lien et QR code (réglage de sa fiche partenaire). Vous pouvez l'ouvrir pour cette activité seulement : ses autres activités restent fermées.`;
+    if (onOuvrir) action = "Ouvrir pour cette activité";
+  } else if (motif === "convention") {
+    titre = "Fermé pour votre structure.";
+    texte = "ODC a fermé l'émargement par lien et QR code pour vos activités. Demandez-lui de l'ouvrir pour celle-ci ; en attendant, importez la liste de présence.";
+  } else {
+    titre = "La date de l'activité est passée.";
+    texte = "Le formulaire n'accepte plus d'inscriptions. Si la formation dure plusieurs jours, renseignez sa date de fin en modifiant l'activité : le lien restera ouvert jusqu'à ce jour-là.";
+  }
+  return (
+    <div className="border-l-4 border-amber-500 bg-amber-50 px-3 py-2.5 text-left text-sm text-amber-900" role="status">
+      <p className="font-bold">{titre}</p>
+      <p className="mt-0.5 text-xs leading-relaxed">{texte}</p>
+      {action && (
+        <button type="button" onClick={onOuvrir} disabled={enCours} className="btn-primary mt-2 px-3 py-1.5 text-xs disabled:opacity-50">
+          {enCours ? "Un instant…" : action}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function dateLisible(valeur) {
   if (!valeur) return "";
   const d = new Date(String(valeur).slice(0, 10) + "T12:00:00");
@@ -79,9 +145,12 @@ export default function PartageEmargement({ activity }) {
   const id = autorise ? activity?.id : null;
   const lien = id ? `${window.location.origin}/checkin/${id}` : "";
   const enLigne = activity?.mode === "ligne";
-  const [etat, setEtat] = useState({ chargement: true, ouvert: false, actif: true });
+  const [etat, setEtat] = useState({ chargement: true, ouvert: false, motif: null });
   const [dataUrl, setDataUrl] = useState("");
   const [copie, setCopie] = useState(false);
+  const [ouverture, setOuverture] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -91,18 +160,31 @@ export default function PartageEmargement({ activity }) {
       .then(({ data }) => {
         if (annule) return;
         const form = data?.form || {};
-        setEtat({ chargement: false, ouvert: Boolean(form.is_open), actif: form.emargement_actif !== false });
+        setEtat({ chargement: false, ouvert: Boolean(form.is_open), motif: motifEmargement(form, role === "admin") });
       })
-      .catch(() => !annule && setEtat({ chargement: false, ouvert: true, actif: true }));
+      .catch(() => !annule && setEtat({ chargement: false, ouvert: true, motif: null }));
     QRCode.toDataURL(lien, { width: 400, margin: 2, color: COULEUR_QR })
       .then((url) => !annule && setDataUrl(url))
       .catch(() => {});
     return () => {
       annule = true;
     };
-  }, [id, lien]);
+  }, [id, lien, version, role]);
 
   if (!id) return null;
+
+  const ouvrir = async () => {
+    setOuverture(true);
+    setErreur("");
+    try {
+      await ouvrirEmargement(id);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setErreur(e?.response?.data?.error || "L'émargement n'a pas pu être ouvert.");
+    } finally {
+      setOuverture(false);
+    }
+  };
 
   const copier = async () => {
     try {
@@ -135,16 +217,18 @@ export default function PartageEmargement({ activity }) {
         <p className="mt-3 flex items-center gap-2 text-sm text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Préparation du QR code…
         </p>
-      ) : !etat.actif ? (
-        <p className="mt-3 border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          L&apos;émargement par lien et QR code est fermé pour votre structure. Demandez à ODC de l&apos;ouvrir ;
-          en attendant, importez la liste de présence depuis la fiche de l&apos;activité.
-        </p>
       ) : !etat.ouvert ? (
-        <p className="mt-3 border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          La date de l&apos;activité est passée : le formulaire n&apos;accepte plus d&apos;inscriptions. Importez la
-          liste de présence depuis la fiche de l&apos;activité.
-        </p>
+        <div className="mt-3 space-y-2">
+          <EtatEmargement
+            motif={etat.motif || "date"}
+            admin={role === "admin"}
+            partenaire={activity.partner_name}
+            peutAgir
+            enCours={ouverture}
+            onOuvrir={ouvrir}
+          />
+          {erreur && <p className="text-xs font-semibold text-red-700" role="alert">{erreur}</p>}
+        </div>
       ) : (
         <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start">
           {dataUrl ? (
