@@ -51,6 +51,7 @@ import RevueDoublons, {
 } from "../components/import/RevueDoublons";
 import StatutValidation from "../components/StatutValidation";
 import FeuillesPresence from "../components/FeuillesPresence";
+import FormulairesActivite from "../components/FormulairesActivite";
 import { qrAutorise } from "../components/PartageEmargement";
 
 /* Une photo trop grande est redessinée à 1920 px au plus, en JPEG : quelques
@@ -1667,6 +1668,16 @@ export default function ActivityDetail() {
           {/* Administrateurs : l'historique des décisions et des
               modifications de l'activité. */}
           {isAdmin && <HistoriqueActivite activityId={id} version={journalVersion} />}
+
+          {/* Administrateurs : les formulaires mis en activité. Leurs réponses
+              attendent ici d'être traitées avant d'entrer dans la liste. */}
+          {isAdmin && (
+            <FormulairesActivite
+              activityId={id}
+              activite={activity ? { title: activity.title, activity_date: activity.activity_date } : null}
+              onTraite={fetchDetail}
+            />
+          )}
 
           {/* Administrateurs : la vérification des doublons de l'import,
               rejouée sur une liste déjà en place. */}

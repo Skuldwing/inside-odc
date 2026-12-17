@@ -2,10 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus, FileText, Pencil, Trash2, Link2, ExternalLink, Copy, Users, Search, Radio, Inbox,
+  QrCode, CalendarCheck, ListChecks,
 } from "lucide-react";
 import api from "../api";
 import AdminPinGate from "../components/AdminPinGate";
 import { PageHeader, StatTile, useToast, useConfirm } from "../components/ui";
+import FenetreQrFormulaire from "./formulaires/FenetreQrFormulaire";
+import MiseEnActivite from "./formulaires/MiseEnActivite";
+import TraiterListe from "./formulaires/TraiterListe";
+import { dateActivite } from "./formulaires/helpers";
+
+/* L'activité d'un formulaire, telle que la liste la porte. */
+const activiteDuFormulaire = (f) =>
+  f.activity_id ? { id: f.activity_id, title: f.activity_title, activity_date: f.activity_date } : null;
 
 /* L'introduction d'un formulaire est du HTML (éditeur de texte riche) : la
    carte n'en montre que le texte. DOMParser ne lance aucun script. */
@@ -39,9 +48,11 @@ function Interrupteur({ actif, onClick, titre }) {
   );
 }
 
-function CarteFormulaire({ form, onEdit, onDelete, onCopyLink, onToggleStatus, onDuplicate }) {
+function CarteFormulaire({ form, onEdit, onDelete, onCopyLink, onToggleStatus, onDuplicate, onQr, onActivite, onTraiter }) {
   const enLigne = form.status === "active";
   const reponses = Number(form.submissions_count || 0);
+  const aTraiter = Number(form.a_traiter || 0);
+  const enActivite = Boolean(form.activity_id);
   const resume = texteSeul(form.description);
   return (
     <article className={`flex flex-col border border-slate-300 border-t-4 bg-white dark:border-slate-700 dark:bg-slate-900 ${enLigne ? "!border-t-orange-500" : "!border-t-slate-400"}`}>
@@ -58,6 +69,24 @@ function CarteFormulaire({ form, onEdit, onDelete, onCopyLink, onToggleStatus, o
         </button>
         <p className="truncate font-mono text-xs text-slate-500">/f/{form.slug}</p>
         {resume && <p className="line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{resume}</p>}
+        {enActivite ? (
+          <button
+            type="button"
+            onClick={() => onActivite(form)}
+            className="mt-auto flex items-start gap-2 border-l-4 border-[#FF7900] bg-slate-50 px-3 py-2 text-left text-sm hover:bg-orange-50 dark:bg-slate-800 dark:hover:bg-slate-700"
+            title="Changer d'activité"
+          >
+            <CalendarCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#F16E00]" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block truncate font-semibold text-slate-900 dark:text-white">{form.activity_title}</span>
+              <span className="block text-xs text-slate-600 dark:text-slate-300">{dateActivite(form.activity_date)}</span>
+            </span>
+          </button>
+        ) : (
+          <button type="button" onClick={() => onActivite(form)} className="mt-auto self-start text-sm font-bold text-[#F16E00] hover:underline">
+            + Mettre en activité
+          </button>
+        )}
       </div>
 
       <dl className="grid grid-cols-2 border-t border-slate-200 text-sm dark:border-slate-700">
@@ -65,15 +94,38 @@ function CarteFormulaire({ form, onEdit, onDelete, onCopyLink, onToggleStatus, o
           <dt className="text-xs text-slate-500">Réponses</dt>
           <dd className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">{reponses}</dd>
         </div>
-        <div className="px-4 py-2.5">
-          <dt className="text-xs text-slate-500">Modifié le</dt>
-          <dd className="pt-1 font-semibold text-slate-800 dark:text-slate-200">{dateCourte(form.updated_at)}</dd>
-        </div>
+        {enActivite ? (
+          <div className="px-4 py-2.5">
+            <dt className="text-xs text-slate-500">À traiter</dt>
+            <dd className={`text-xl font-bold tabular-nums ${aTraiter ? "text-orange-700" : "text-slate-900 dark:text-white"}`}>{aTraiter}</dd>
+          </div>
+        ) : (
+          <div className="px-4 py-2.5">
+            <dt className="text-xs text-slate-500">Modifié le</dt>
+            <dd className="pt-1 font-semibold text-slate-800 dark:text-slate-200">{dateCourte(form.updated_at)}</dd>
+          </div>
+        )}
       </dl>
+
+      {/* Les réponses d'un formulaire en activité ne comptent qu'une fois
+          traitées : le rappel reste en vue tant qu'il en attend. */}
+      {enActivite && aTraiter > 0 && (
+        <button
+          type="button"
+          onClick={() => onTraiter(form)}
+          className="flex items-center justify-between gap-2 border-t border-orange-200 bg-orange-50 px-4 py-2.5 text-left text-sm font-bold text-orange-800 hover:bg-orange-100 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-200"
+        >
+          <span className="inline-flex items-center gap-2"><ListChecks className="h-4 w-4" aria-hidden="true" /> Traiter la liste</span>
+          <span className="tabular-nums">{aTraiter} réponse{aTraiter > 1 ? "s" : ""}</span>
+        </button>
+      )}
 
       <div className="flex items-center gap-1.5 border-t border-slate-200 p-3 dark:border-slate-700">
         <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => onEdit(form.id)}>
           <Pencil className="h-4 w-4" aria-hidden="true" /> Modifier
+        </button>
+        <button type="button" className="icon-btn" onClick={() => onQr(form)} title="QR code" aria-label="QR code">
+          <QrCode className="h-4 w-4" aria-hidden="true" />
         </button>
         <button type="button" className="icon-btn" onClick={() => onCopyLink(form.slug)} title="Copier le lien public" aria-label="Copier le lien public">
           <Link2 className="h-4 w-4" aria-hidden="true" />
@@ -109,6 +161,10 @@ export default function Formulaires() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  /* Les fenêtres : QR code, mise en activité, traitement de la liste. */
+  const [qrDe, setQrDe] = useState(null);
+  const [activiteDe, setActiviteDe] = useState(null);
+  const [traiterDe, setTraiterDe] = useState(null);
 
   const fetchForms = async () => {
     setLoading(true);
@@ -134,6 +190,9 @@ export default function Formulaires() {
     total: forms.length,
     active: forms.filter((f) => f.status === "active").length,
     responses: forms.reduce((s, f) => s + Number(f.submissions_count || 0), 0),
+    /* Seules comptent celles des formulaires en activité : les autres ne
+       sont pas destinées à une liste. */
+    aTraiter: forms.reduce((s, f) => s + (f.activity_id ? Number(f.a_traiter || 0) : 0), 0),
   }), [forms]);
 
   const filteredForms = useMemo(() => {
@@ -195,7 +254,7 @@ export default function Formulaires() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <StatTile label="Formulaires" value={stats.total} icon={FileText} />
           <StatTile label="En ligne" value={stats.active} icon={Radio} hint={stats.total - stats.active ? `${stats.total - stats.active} en brouillon` : undefined} />
-          <StatTile label="Réponses reçues" value={stats.responses} icon={Users} />
+          <StatTile label="Réponses reçues" value={stats.responses} icon={Users} hint={stats.aTraiter ? `${stats.aTraiter} à traiter pour une activité` : undefined} />
         </div>
 
         <section className="bande-outils flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -259,11 +318,32 @@ export default function Formulaires() {
                 onCopyLink={handleCopyPublicLink}
                 onToggleStatus={handleToggleStatus}
                 onDuplicate={handleDuplicate}
+                onQr={setQrDe}
+                onActivite={setActiviteDe}
+                onTraiter={setTraiterDe}
               />
             ))}
           </div>
         )}
       </div>
+
+      {qrDe && <FenetreQrFormulaire form={qrDe} activite={activiteDuFormulaire(qrDe)} onClose={() => setQrDe(null)} />}
+      {activiteDe && (
+        <MiseEnActivite
+          form={activiteDe}
+          activite={activiteDuFormulaire(activiteDe)}
+          onClose={() => setActiviteDe(null)}
+          onLie={() => { setActiviteDe(null); fetchForms(); }}
+        />
+      )}
+      {traiterDe && (
+        <TraiterListe
+          formId={traiterDe.id}
+          onClose={() => setTraiterDe(null)}
+          onTraite={() => fetchForms()}
+          onMettreEnActivite={() => { setActiviteDe(traiterDe); setTraiterDe(null); }}
+        />
+      )}
     </AdminPinGate>
   );
 }

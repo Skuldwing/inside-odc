@@ -6,6 +6,13 @@ const authMiddleware = require("../middleware/auth.middleware");
 const requireAdmin = require("../middleware/role.middleware");
 const { logAudit } = require("../services/audit");
 const { FIN, parcourir, champsManquants, reponsesRetenues } = require("../services/parcoursFormulaire");
+const { formulaireActivitePret } = require("../migrations/formulaireActivite");
+const {
+  COLONNES_LISTE, questionsDu, correspondanceProposee, correspondanceValide,
+  lignesConformes, ligneDuFichier, classeurConforme,
+} = require("../services/listeFormulaire");
+const { computeAndStoreReliability } = require("../services/reliability");
+const { apresModification, nomAuteur } = require("../services/journalActivite");
 
 const router = express.Router();
 
@@ -573,15 +580,88 @@ router.post("/public/:slug/submissions", async (req, res) => {
 
 /* ===== ADMIN ===== */
 router.use(authMiddleware, requireAdmin);
+/* Les colonnes du formulaire mis en activité doivent exister avant toute
+   lecture de la liste. */
+router.use((req, res, next) => {
+  formulaireActivitePret().then(() => next(), next);
+});
+
+/* L'outil de l'import, sans passer par un fichier : les réponses d'un
+   formulaire suivent exactement le chemin d'une liste Excel. Chargé à la
+   demande pour ne pas lier les deux modules au démarrage. */
+const outilsImport = () => require("./import.routes").__interne;
+
+/* L'activité d'un formulaire, telle que les écrans la montrent. */
+async function activiteDe(id) {
+  if (!id) return null;
+  const { rows } = await pool.query(
+    `SELECT a.id, a.title, a.activity_date, a.start_time, a.end_time, a.location, a.mode,
+            p.name AS partner_name
+       FROM activities a LEFT JOIN partners p ON p.id = a.partner_id
+      WHERE a.id = $1`,
+    [id]
+  );
+  return rows[0] || null;
+}
+
+/* Les activités qu'on peut proposer pour un formulaire : les plus proches de
+   aujourd'hui, ou celles dont le titre contient ce qui est tapé. */
+router.get("/activites-proposees", async (req, res) => {
+  try {
+    const q = String(req.query.q || "").trim().slice(0, 100);
+    const { rows } = await pool.query(
+      `SELECT a.id, a.title, a.activity_date, a.start_time, a.end_time, a.location, a.mode,
+              p.name AS partner_name
+         FROM activities a LEFT JOIN partners p ON p.id = a.partner_id
+        WHERE ($1 = '' AND a.activity_date BETWEEN CURRENT_DATE - 120 AND CURRENT_DATE + 365)
+           OR ($1 <> '' AND a.title ILIKE '%' || $1 || '%')
+        ORDER BY ABS(a.activity_date - CURRENT_DATE), a.id DESC
+        LIMIT 60`,
+      [q]
+    );
+    return res.json(rows);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Les formulaires d'une activité, pour sa fiche. */
+router.get("/par-activite/:activityId", async (req, res) => {
+  try {
+    const activityId = Number(req.params.activityId);
+    if (!Number.isInteger(activityId) || activityId <= 0) return res.status(400).json({ error: "ID invalide" });
+    const { rows } = await pool.query(
+      `SELECT f.id, f.title, f.slug, f.status,
+              COUNT(s.id) FILTER (WHERE s.traitee_le IS NULL)::int AS a_traiter,
+              COUNT(s.id) FILTER (WHERE s.traitee_le IS NOT NULL)::int AS traitees
+         FROM forms f LEFT JOIN form_submissions s ON s.form_id = f.id
+        WHERE f.activity_id = $1
+        GROUP BY f.id
+        ORDER BY f.updated_at DESC`,
+      [activityId]
+    );
+    return res.json(rows);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
 
 router.get("/", async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT f.id, f.title, f.description, f.slug, f.status, f.created_at, f.updated_at,
-             COUNT(s.id)::int AS submissions_count
+             f.activity_id, a.title AS activity_title, a.activity_date,
+             COUNT(s.id)::int AS submissions_count,
+             /* Les réponses pas encore entrées dans la liste d'une activité :
+                elles ne comptent nulle part tant qu'elles n'ont pas été
+                traitées. */
+             COUNT(s.id) FILTER (WHERE s.traitee_le IS NULL)::int AS a_traiter
       FROM forms f
       LEFT JOIN form_submissions s ON s.form_id = f.id
-      GROUP BY f.id
+      LEFT JOIN activities a ON a.id = f.activity_id
+      GROUP BY f.id, a.id
       ORDER BY f.updated_at DESC
     `);
     return res.json(result.rows);
@@ -597,13 +677,15 @@ router.get("/:id", async (req, res) => {
     if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
 
     const result = await pool.query(
-      `SELECT id, title, description, slug, status, fields, settings, created_at, updated_at FROM forms WHERE id = $1 LIMIT 1`,
+      `SELECT id, title, description, slug, status, fields, settings, activity_id, created_at, updated_at FROM forms WHERE id = $1 LIMIT 1`,
       [id]
     );
     if (result.rowCount === 0) return res.status(404).json({ error: "Formulaire introuvable" });
 
     const stats = await pool.query(
-      "SELECT COUNT(*)::int AS submissions_count FROM form_submissions WHERE form_id = $1",
+      `SELECT COUNT(*)::int AS submissions_count,
+              COUNT(*) FILTER (WHERE traitee_le IS NULL)::int AS a_traiter
+         FROM form_submissions WHERE form_id = $1`,
       [id]
     );
 
@@ -611,6 +693,8 @@ router.get("/:id", async (req, res) => {
       ...result.rows[0],
       settings: sanitizeSettings(result.rows[0].settings),
       submissions_count: stats.rows[0]?.submissions_count || 0,
+      a_traiter: stats.rows[0]?.a_traiter || 0,
+      activite: await activiteDe(result.rows[0].activity_id),
     });
   } catch (err) {
     console.error(err);
@@ -624,7 +708,8 @@ router.get("/:id/submissions", async (req, res) => {
     if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
 
     const result = await pool.query(
-      `SELECT id, submitted_at, values, source, ip, user_agent FROM form_submissions WHERE form_id = $1 ORDER BY submitted_at DESC LIMIT 500`,
+      `SELECT id, submitted_at, values, source, ip, user_agent, traitee_le, traitee_par_nom, traitee_activity_id
+         FROM form_submissions WHERE form_id = $1 ORDER BY submitted_at DESC LIMIT 500`,
       [id]
     );
     return res.json(result.rows);
@@ -697,6 +782,283 @@ router.get("/:id/submissions/export.xlsx", async (req, res) => {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="form-${formRes.rows[0].slug}-submissions.xlsx"`);
     return res.send(buffer);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* ===== LE FORMULAIRE MIS EN ACTIVITÉ =====
+ *
+ * Un formulaire rattaché à une activité en recueille l'inscription ou
+ * l'émargement. Ses réponses n'entrent pas d'elles-mêmes dans la liste de
+ * présences, ni donc dans les chiffres : un administrateur les traite — il
+ * dit quelle question remplit quelle colonne de la liste, regarde ce que
+ * l'import ferait, tranche les doublons, puis importe. Voir
+ * migrations/formulaireActivite.js.
+ */
+
+/* Rattacher (ou détacher) une activité. Les réponses déjà traitées restent
+   dans l'activité où elles sont entrées. */
+router.put("/:id/activite", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
+    const brut = req.body?.activity_id;
+    const activityId = brut === null || brut === "" || brut === undefined ? null : Number(brut);
+    if (activityId !== null && (!Number.isInteger(activityId) || activityId <= 0)) {
+      return res.status(400).json({ error: "Activité invalide" });
+    }
+    const activite = activityId ? await activiteDe(activityId) : null;
+    if (activityId && !activite) return res.status(404).json({ error: "Activité introuvable" });
+
+    const { rows } = await pool.query(
+      "UPDATE forms SET activity_id = $1, updated_at = NOW() WHERE id = $2 RETURNING id, title, activity_id",
+      [activityId, id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Formulaire introuvable" });
+    logAudit(req, "UPDATE", "forms", id, rows[0].title, activite
+      ? { action: "mise_en_activite", activite: activite.title, activity_id: activite.id }
+      : { action: "activite_detachee" });
+    return res.json({ ...rows[0], activite });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+async function formulaireATraiter(id) {
+  const { rows } = await pool.query(
+    "SELECT id, title, slug, fields, activity_id, correspondance FROM forms WHERE id = $1",
+    [id]
+  );
+  return rows[0] || null;
+}
+
+/* La correspondance à utiliser : celle qu'on envoie, sinon celle retenue au
+   dernier traitement, sinon celle que la plateforme devine. */
+function correspondanceDe(form, demandee) {
+  const questions = questionsDu(form.fields);
+  if (demandee && typeof demandee === "object") return correspondanceValide(demandee, questions);
+  if (form.correspondance && Object.keys(form.correspondance).length) {
+    return correspondanceValide(form.correspondance, questions);
+  }
+  return correspondanceProposee(questions, outilsImport());
+}
+
+/* Les réponses à traiter, dans l'ordre où elles sont arrivées. « jusqua »
+   fige l'ensemble entre la vérification et l'import : une réponse arrivée
+   entre les deux attendra le traitement suivant au lieu de décaler les
+   lignes que la revue des doublons a désignées. */
+async function reponsesATraiter(formId, jusqua) {
+  const borne = Number.isInteger(jusqua) && jusqua > 0 ? jusqua : null;
+  const { rows } = await pool.query(
+    `SELECT id, values, submitted_at FROM form_submissions
+      WHERE form_id = $1 AND traitee_le IS NULL AND ($2::int IS NULL OR id <= $2)
+      ORDER BY id
+      LIMIT 5000`,
+    [formId, borne]
+  );
+  return rows;
+}
+
+/* Ce qu'il faut pour traiter : les questions, les colonnes de la liste, la
+   correspondance proposée et combien de réponses attendent. */
+router.get("/:id/traitement", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
+    const form = await formulaireATraiter(id);
+    if (!form) return res.status(404).json({ error: "Formulaire introuvable" });
+    const { rows } = await pool.query(
+      `SELECT COUNT(*) FILTER (WHERE traitee_le IS NULL)::int AS a_traiter,
+              COUNT(*) FILTER (WHERE traitee_le IS NOT NULL)::int AS traitees,
+              MAX(traitee_le) AS dernier_traitement
+         FROM form_submissions WHERE form_id = $1`,
+      [id]
+    );
+    return res.json({
+      formulaire: { id: form.id, title: form.title, slug: form.slug },
+      activite: await activiteDe(form.activity_id),
+      questions: questionsDu(form.fields),
+      colonnes: COLONNES_LISTE.map(({ champ, libelle, aide }) => ({ champ, libelle, aide: aide || null })),
+      correspondance: correspondanceDe(form),
+      correspondance_retenue: Boolean(form.correspondance && Object.keys(form.correspondance).length),
+      ...rows[0],
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+const vrai = (v) => v === true || v === "1" || v === "true";
+
+/**
+ * Traiter les réponses : les mettre au format de la liste et les importer
+ * dans l'activité du formulaire.
+ *
+ * En simulation, l'import est joué pour de vrai puis annulé : le compte
+ * rendu (inscriptions ajoutées, déjà inscrites, doublons de la liste) est
+ * exact, et rien n'est écrit. Sans simulation, la liste entre dans
+ * l'activité, les réponses sont marquées traitées et la correspondance est
+ * retenue pour la fois suivante.
+ */
+router.post("/:id/traitement", async (req, res) => {
+  const client = await pool.connect();
+  let enTransaction = false;
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
+    const form = await formulaireATraiter(id);
+    if (!form) return res.status(404).json({ error: "Formulaire introuvable" });
+    if (!form.activity_id) {
+      return res.status(400).json({ error: "Rattachez d'abord ce formulaire à une activité." });
+    }
+    const activite = await activiteDe(form.activity_id);
+    if (!activite) return res.status(400).json({ error: "L'activité de ce formulaire n'existe plus. Rattachez-le à une autre." });
+
+    const correspondance = correspondanceDe(form, req.body?.correspondance || null);
+    if (!correspondance.nom && !correspondance.prenom && !correspondance.nom_complet) {
+      return res.status(400).json({ error: "Indiquez au moins la question qui donne le nom de la personne." });
+    }
+
+    const jusqua = Number(req.body?.jusqua) || null;
+    const reponses = await reponsesATraiter(id, jusqua);
+    if (!reponses.length) return res.status(400).json({ error: "Aucune réponse à traiter." });
+
+    const outils = outilsImport();
+    const lignes = lignesConformes(reponses, correspondance);
+    const simulation = vrai(req.body?.simulation);
+    const telleQuelle = vrai(req.body?.telle_quelle);
+    const fusions = Array.isArray(req.body?.fusions)
+      ? req.body.fusions
+          .filter(Array.isArray)
+          .map((e) => e.map(Number).filter(Number.isInteger))
+          .filter((e) => e.length >= 2)
+      : null;
+
+    const auteur = simulation ? null : await nomAuteur(req);
+
+    await client.query("BEGIN");
+    enTransaction = true;
+    const stats = await outils.importParticipantsRowsBatch(client, lignes, activite.id, { telleQuelle, fusions });
+
+    if (simulation) {
+      await client.query("ROLLBACK");
+      enTransaction = false;
+      return res.json({
+        ...outils.compteRenduSimulation(activite, lignes, stats, {
+          recognizedColumns: {}, unrecognizedColumns: [], headerRowIndex: 0,
+        }),
+        jusqua: reponses[reponses.length - 1].id,
+        correspondance,
+        /* La liste telle qu'elle va entrer, pour la relire avant. */
+        apercu: lignes.slice(0, 50).map((l) => ({ ligne: l.__ligneExcel, ...ligneDuFichier(l, outils) })),
+      });
+    }
+
+    /* Comme un import de fichier : le chiffre estimé à la main laisse place
+       au compte réel. */
+    await client.query("UPDATE activities SET participants_manual = NULL WHERE id = $1", [activite.id]);
+    if (telleQuelle) await outils.consignerLeDoute(client, activite.id, stats.rapprochementsEcartes);
+    await client.query(
+      `UPDATE form_submissions
+          SET traitee_le = NOW(), traitee_par_nom = $2, traitee_activity_id = $3
+        WHERE form_id = $1 AND id = ANY($4::int[]) AND traitee_le IS NULL`,
+      [id, auteur?.nom || null, activite.id, reponses.map((r) => r.id)]
+    );
+    await client.query("UPDATE forms SET correspondance = $1::jsonb WHERE id = $2", [JSON.stringify(correspondance), id]);
+    await client.query("COMMIT");
+    enTransaction = false;
+
+    logAudit(req, "UPDATE", "activities", activite.id, activite.title, {
+      action: "import_participants",
+      source: "formulaire",
+      formulaire: form.title,
+      form_id: id,
+      reponses_traitees: reponses.length,
+      participants_importes: stats.imported,
+      deja_inscrites: stats.duplicatesInActivity,
+      fiches_creees: stats.fichesCreees,
+    });
+    await computeAndStoreReliability(activite.id).catch((e) => console.warn("Reliability:", e.message));
+    await apresModification(req, activite.id, {
+      resume: `liste du formulaire « ${form.title} » importée`,
+      details: { reponses: reponses.length, inscriptions_ajoutees: stats.imported, fiches_creees: stats.fichesCreees },
+    }).catch((e) => console.warn("[JOURNAL] formulaire:", e.message));
+
+    return res.json({
+      message: "Import termine avec succes",
+      activite: activite.title,
+      activity_id: activite.id,
+      reponses_traitees: reponses.length,
+      participants_importes: stats.imported,
+      total_lignes: lignes.length,
+      personnes_nouvelles: stats.fichesCreees,
+      personnes_connues: stats.personnesConnues,
+      lignes_ignorees_nom_prenom_manquants: stats.skippedMissingName,
+      doublons_dans_activite: stats.duplicatesInActivity,
+      doublons_reunis: stats.doublonsReunis,
+      doublons: stats.doublons,
+      contacts_ignores: stats.contactsIgnores,
+      lignes_incompletes: stats.lignesIncompletes,
+      rapprochements_ecartes: stats.rapprochementsEcartes,
+    });
+  } catch (err) {
+    if (enTransaction) await client.query("ROLLBACK").catch(() => {});
+    console.error("[FORMULAIRE TRAITEMENT]", err);
+    return res.status(500).json({ error: "Le traitement de la liste a échoué." });
+  } finally {
+    client.release();
+  }
+});
+
+/* La liste au format de la plateforme, en fichier Excel : pour la corriger
+   à la main puis l'importer comme n'importe quelle liste. */
+router.get("/:id/liste-conforme.xlsx", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
+    const form = await formulaireATraiter(id);
+    if (!form) return res.status(404).json({ error: "Formulaire introuvable" });
+    let demandee = null;
+    if (req.query.correspondance) {
+      try { demandee = JSON.parse(String(req.query.correspondance)); } catch { demandee = null; }
+    }
+    const correspondance = correspondanceDe(form, demandee);
+    const toutes = req.query.toutes === "1";
+    const { rows } = toutes
+      ? await pool.query("SELECT id, values FROM form_submissions WHERE form_id = $1 ORDER BY id LIMIT 5000", [id])
+      : { rows: await reponsesATraiter(id, null) };
+    const buffer = classeurConforme(lignesConformes(rows, correspondance), outilsImport());
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="liste-${form.slug}.xlsx"`);
+    return res.send(buffer);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+/* Marquer des réponses comme traitées sans les importer d'ici : quand la
+   liste a été corrigée dans Excel et importée par la fiche de l'activité. */
+router.post("/:id/traitement/marquer", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID invalide" });
+    const form = await formulaireATraiter(id);
+    if (!form) return res.status(404).json({ error: "Formulaire introuvable" });
+    const jusqua = Number(req.body?.jusqua) || null;
+    const auteur = await nomAuteur(req);
+    const { rowCount } = await pool.query(
+      `UPDATE form_submissions
+          SET traitee_le = NOW(), traitee_par_nom = $2, traitee_activity_id = $3
+        WHERE form_id = $1 AND traitee_le IS NULL AND ($4::int IS NULL OR id <= $4)`,
+      [id, auteur?.nom || null, form.activity_id || null, jusqua]
+    );
+    logAudit(req, "UPDATE", "forms", id, form.title, { action: "reponses_marquees_traitees", reponses: rowCount });
+    return res.json({ marquees: rowCount });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: "Erreur serveur" });
@@ -799,12 +1161,21 @@ router.put("/:id", async (req, res) => {
     if (!title) return res.status(400).json({ error: "Titre requis" });
     if (fields.length === 0) return res.status(400).json({ error: "Ajoutez au moins un champ" });
 
-    const existing = await client.query("SELECT id, slug, title FROM forms WHERE id = $1 LIMIT 1", [id]);
+    const existing = await client.query(
+      `SELECT f.id, f.slug, f.title, f.status, f.activity_id,
+              EXISTS (SELECT 1 FROM form_submissions s WHERE s.form_id = f.id) AS a_des_reponses
+         FROM forms f WHERE f.id = $1 LIMIT 1`,
+      [id]
+    );
     if (existing.rowCount === 0) return res.status(404).json({ error: "Formulaire introuvable" });
 
     await client.query("BEGIN");
     let slug = existing.rows[0].slug;
-    if (title !== existing.rows[0].title) slug = await createUniqueSlug(client, title, id);
+    /* L'adresse suit le titre tant que le formulaire n'a pas servi. Publié,
+       rattaché à une activité ou déjà rempli, son lien a pu être imprimé en
+       QR code ou partagé : le renommer ne doit pas le casser. */
+    const lienFige = existing.rows[0].status === "active" || existing.rows[0].activity_id || existing.rows[0].a_des_reponses;
+    if (title !== existing.rows[0].title && !lienFige) slug = await createUniqueSlug(client, title, id);
 
     const result = await client.query(
       `UPDATE forms SET title=$1, description=$2, slug=$3, status=$4, fields=$5::jsonb, settings=$6::jsonb, updated_at=NOW()

@@ -182,4 +182,4 @@ async function lireJournal(activityId) {
   return rows;
 }
 
-module.exports = { consigner, apresModification, lireJournal, signaler, retirerSignalement };
+module.exports = { consigner, apresModification, lireJournal, signaler, retirerSignalement, nomAuteur };

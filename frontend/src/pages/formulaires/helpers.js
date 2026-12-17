@@ -113,3 +113,11 @@ export function createEditor() {
     settings: defaultSettings(),
   };
 }
+
+/* La date d'une activité (colonne DATE) : lue au jour près, sans que le
+   fuseau du navigateur la fasse glisser à la veille. */
+export function dateActivite(valeur, options = { day: "numeric", month: "long", year: "numeric" }) {
+  if (!valeur) return "";
+  const d = new Date(`${String(valeur).slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { ...options, timeZone: "UTC" });
+}

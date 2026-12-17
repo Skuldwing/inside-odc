@@ -1230,4 +1230,12 @@ module.exports.__interne = {
   lireLignes,
   parseRowsFromSheet,
   parseParticipantFromMapped,
+  /* Les réponses d'un formulaire mis en activité passent par le même import
+     qu'un fichier (routes/forms.routes.js) : mêmes colonnes reconnues, même
+     compte rendu, même liste « telle quelle ». */
+  resolveField,
+  normalizeKey,
+  normalizeGender,
+  compteRenduSimulation,
+  consignerLeDoute,
 };
