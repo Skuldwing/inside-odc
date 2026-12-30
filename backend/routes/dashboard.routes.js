@@ -95,6 +95,156 @@ function buildFilters(req) {
   return { where, whereToutes, params, year, from, to, partnerId, coachId };
 }
 
+/* ===== LE DÉTAIL DU RAPPORT =====
+ *
+ * Le rapport PDF reprenait les cartes du tableau de bord, et quelques-unes
+ * mal : le tableau des partenaires donnait le compte brut quand l'écran
+ * donne le compte retenu, la colonne « Participants » des activités restait
+ * vide (la requête ne la renvoyait pas), et seules cinq activités figuraient.
+ *
+ * Il demande désormais ce détail ici, dans la même requête que les cartes,
+ * avec les mêmes filtres et les mêmes CTE : chaque section se calcule sur la
+ * base des chiffres de l'écran, et leurs sommes tombent sur ses totaux.
+ *
+ *  - activites : une ligne par activité comptée, son effectif compté
+ *    (réserve des coachs retirée) et son effectif estimé. Leur somme est le
+ *    réalisé entier, « participants_reels ».
+ *  - profil : genre, tranche d'âge et statut des mêmes inscriptions, une à
+ *    une. Même somme.
+ *  - lieux : tous, pas seulement les huit premiers.
+ *  - sans_partenaire : ce qui ne tombe dans aucune ligne du tableau des
+ *    partenaires, pour que celui-ci se referme sur le total.
+ *
+ * Le cloisonnement est celui de l'écran : le coach ne lit aucun nom de
+ * partenaire, le partenaire ne lit pas le détail des activités de ses
+ * coachs — seulement leur somme. */
+async function detailsDuRapport({ req, baseCte, lignesCte, params }) {
+  const role = req.user.role;
+  const [activitesRes, profilRes, lieuxRes] = await Promise.all([
+    pool.query(`
+      ${baseCte}
+      SELECT activity_id AS id, title, partner_id,
+             to_char(activity_date, 'YYYY-MM-DD') AS date,
+             to_char(date_fin, 'YYYY-MM-DD')      AS date_fin,
+             partner_name, device_name, mode, location, duration_hours,
+             effective_count AS beneficiaires,
+             estimated_count AS estimes,
+             par_coach
+      FROM eff
+      ORDER BY activity_date, activity_id
+    `, params),
+    pool.query(`
+      ${baseCte}
+      ${lignesCte}
+      SELECT COALESCE(btrim(p.age_range), '') AS age,
+             COALESCE(btrim(p.statut), '')    AS statut,
+             COALESCE(l.genre, '')            AS genre,
+             COUNT(*)::int                    AS n
+      FROM lignes l
+      JOIN participants p ON p.id = l.participant_id
+      GROUP BY 1, 2, 3
+    `, params),
+    pool.query(`
+      ${baseCte}
+      SELECT COALESCE(NULLIF(btrim(location), ''), 'Non renseigné') AS name,
+             COUNT(*)::int AS activites,
+             COALESCE(SUM(effective_count), 0)::int AS value,
+             COALESCE(SUM(duration_hours), 0)::int AS heures
+      FROM eff
+      GROUP BY 1
+      ORDER BY value DESC, name
+    `, params),
+  ]);
+
+  /* Ce qui ne tombe dans aucune ligne du tableau des partenaires : ni
+     partenaire sur l'activité, ni coach rattaché à un partenaire. */
+  const orphelines = activitesRes.rows.filter((a) => a.partner_id == null);
+  const sansPartenaire = !pourCoach(role) && orphelines.length
+    ? {
+        activites: orphelines.length,
+        value: orphelines.reduce((s, a) => s + a.beneficiaires, 0),
+        heures: orphelines.reduce((s, a) => s + (Number(a.duration_hours) || 0), 0),
+      }
+    : null;
+
+  let activites = activitesRes.rows.map(({ partner_id, ...a }) => ({
+    ...a,
+    partner_name: pourCoach(role) ? null : a.partner_name,
+  }));
+  /* Le partenaire voit ce que ses coachs ont fait en chiffres, pas leurs
+     activités : une ligne de somme en tient lieu. */
+  let activitesCoachs = null;
+  if (role === "partner") {
+    const parCoach = activites.filter((a) => a.par_coach);
+    activites = activites.filter((a) => !a.par_coach);
+    if (parCoach.length) {
+      activitesCoachs = {
+        activites: parCoach.length,
+        beneficiaires: parCoach.reduce((s, a) => s + a.beneficiaires, 0),
+        estimes: parCoach.reduce((s, a) => s + a.estimes, 0),
+        heures: parCoach.reduce((s, a) => s + (Number(a.duration_hours) || 0), 0),
+      };
+    }
+  }
+  activites = activites.map(({ par_coach, ...a }) => a);
+
+  return {
+    activites,
+    activites_coachs: activitesCoachs,
+    profil: profilDesInscriptions(profilRes.rows),
+    lieux: lieuxRes.rows,
+    sans_partenaire: sansPartenaire,
+  };
+}
+
+/* Genre, tranche d'âge et statut, à partir des comptes (âge, statut, genre).
+ *
+ * Les valeurs sont celles des listes, écrites de plusieurs façons : « 18-25 »
+ * et « 18-25 ans », « Étudiant » et « etudiant ». On les range sous une même
+ * clé et on garde l'écriture la plus fréquente ; rien n'est réécrit en base. */
+function profilDesInscriptions(rows) {
+  const plier = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const cleAge = (v) => plier(v).replace(/\bans?\b/g, "").replace(/\s+/g, "");
+  const sexe = (g) => (g === "F" ? "F" : g === "H" ? "H" : "autre");
+
+  const genre = { F: 0, H: 0, autre: 0 };
+  const parAge = new Map();
+  const parStatut = new Map();
+  const ranger = (map, cle, libelle, g, n) => {
+    if (!map.has(cle)) map.set(cle, { libelles: new Map(), total: 0, F: 0, H: 0, autre: 0 });
+    const x = map.get(cle);
+    x.libelles.set(libelle, (x.libelles.get(libelle) || 0) + n);
+    x.total += n;
+    x[g] += n;
+  };
+  for (const r of rows) {
+    const g = sexe(r.genre);
+    genre[g] += r.n;
+    ranger(parAge, cleAge(r.age), r.age, g, r.n);
+    ranger(parStatut, plier(r.statut), r.statut, g, r.n);
+  }
+  const lignes = (map, videLibelle) => [...map.entries()].map(([cle, x]) => ({
+    cle,
+    libelle: cle ? [...x.libelles.entries()].sort((a, b) => b[1] - a[1])[0][0] : videLibelle,
+    total: x.total, F: x.F, H: x.H, autre: x.autre,
+  }));
+  /* Les tranches dans l'ordre des âges ; « Moins de 18 » d'abord, « Plus de
+     45 » après les tranches qu'il suit, la case vide à la fin. */
+  const rangAge = (cle) => {
+    if (!cle) return Infinity;
+    const n = Number((cle.match(/\d+/) || [])[0]);
+    if (Number.isNaN(n)) return 1e6;
+    if (/moins|<|^-/.test(cle)) return n - 0.5;
+    if (/plus|>|\+/.test(cle)) return n + 0.5;
+    return n;
+  };
+  return {
+    genre,
+    ages: lignes(parAge, "Non renseignée").sort((a, b) => rangAge(a.cle) - rangAge(b.cle) || a.libelle.localeCompare(b.libelle, "fr")),
+    statuts: lignes(parStatut, "Non renseigné").sort((a, b) => (!a.cle) - (!b.cle) || b.total - a.total),
+  };
+}
+
 router.get("/summary", authMiddleware, async (req, res) => {
   try {
     const { where, whereToutes, params, year, from, to, partnerId } = buildFilters(req);
@@ -124,6 +274,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
                a.title,
                (a.coach_id IS NOT NULL) AS par_coach,
                a.activity_date,
+               a.date_fin,
                ${durationExpr} AS duration_hours,
                ${participantsManualExpr} AS participants_manual,
                a.location,
@@ -161,7 +312,9 @@ router.get("/summary", authMiddleware, async (req, res) => {
           MAX(partner_id)     AS partner_id,
           MAX(partner_name)   AS partner_name,
           BOOL_OR(par_coach)  AS par_coach,
+          MAX(title)          AS title,
           MAX(activity_date)  AS activity_date,
+          MAX(date_fin)       AS date_fin,
           MAX(duration_hours) AS duration_hours,
           MAX(location)       AS location,
           MAX(mode)           AS mode,
@@ -183,7 +336,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
          de genre, la part retenue s'applique en proportion. */
       , eff AS (
         SELECT e.activity_id, e.device_name, e.device_color, e.partner_id, e.partner_name,
-               e.par_coach, e.activity_date, e.duration_hours, e.location, e.mode,
+               e.par_coach, e.title, e.activity_date, e.date_fin, e.duration_hours, e.location, e.mode,
                CASE WHEN r.coach_id IS NOT NULL AND r.participations > 0
                     THEN ROUND(e.effective_count::numeric * r.retenu / r.participations)::int
                     ELSE e.effective_count END AS effective_count,
@@ -199,6 +352,33 @@ router.get("/summary", authMiddleware, async (req, res) => {
       )
     `;
 
+    /* Les inscriptions une à une, réserve des coachs retirée : exactement
+     * celles que « participants_reels » compte.
+     *
+     * Le genre se comptait sur « base », réserve des coachs comprise. Dès
+     * qu'un coach dépassait son objectif, femmes + hommes dépassaient le
+     * réalisé qu'on leur donnait pour dénominateur, et la répartition ne
+     * tombait plus juste. La réserve d'un coach, ce sont les dernières fiches
+     * de l'activité au-delà de la part retenue (même règle que
+     * services/lignesEnReserve.js) : on sait donc les écarter une à une.
+     *
+     * Le rang se prend sur toutes les inscriptions de l'activité, pas sur
+     * celles que le filtre de genre laisse passer : la limite ne doit pas
+     * bouger selon ce qu'on regarde. */
+    const lignesCte = `
+      , lignes AS (
+        SELECT b.activity_id, b.participant_id, b.genre
+        FROM base b
+        JOIN (
+          SELECT activity_id, participant_id,
+                 ROW_NUMBER() OVER (PARTITION BY activity_id ORDER BY participant_id) AS rang
+          FROM activity_participants
+        ) rg ON rg.activity_id = b.activity_id AND rg.participant_id = b.participant_id
+        LEFT JOIN (${RETENU_PAR_ACTIVITE}) r ON r.activity_id = b.activity_id
+        WHERE r.coach_id IS NULL OR r.participations = 0 OR rg.rang <= r.retenu
+      )
+    `;
+
     const totalsQuery = `
       ${baseCte}
       SELECT
@@ -206,6 +386,10 @@ router.get("/summary", authMiddleware, async (req, res) => {
         COALESCE(SUM(effective_count), 0)::int      AS participants,
         COALESCE(SUM(estimated_count), 0)::int      AS participants_estimated,
         COALESCE(SUM(duration_hours), 0)::int       AS hours,
+        /* Les heures sont celles saisies sur l'activité : une activité sans
+           durée compte zéro. On dit combien, pour que le total ne passe pas
+           pour complet. */
+        COUNT(*) FILTER (WHERE COALESCE(duration_hours, 0) = 0)::int AS sans_duree,
         COALESCE(SUM(reserve_coach), 0)::int        AS reserve_coachs
       FROM eff
     `;
@@ -245,8 +429,9 @@ router.get("/summary", authMiddleware, async (req, res) => {
 
     const genderQuery = `
       ${baseCte}
+      ${lignesCte}
       SELECT genre, COUNT(participant_id)::int AS count
-      FROM base
+      FROM lignes
       WHERE genre IS NOT NULL
       GROUP BY genre
     `;
@@ -255,7 +440,9 @@ router.get("/summary", authMiddleware, async (req, res) => {
       ${baseCte}
       SELECT device_name AS name,
              COALESCE(MAX(device_color), '#FF7900') AS color,
-             COALESCE(SUM(effective_count), 0)::int AS value
+             COALESCE(SUM(effective_count), 0)::int AS value,
+             COUNT(*)::int AS activites,
+             COALESCE(SUM(duration_hours), 0)::int AS heures
       FROM eff
       GROUP BY device_name
       ORDER BY value DESC
@@ -267,11 +454,15 @@ router.get("/summary", authMiddleware, async (req, res) => {
              pr.objective_beneficiaries,
              ${reserveExpr}::int AS reserve_activee,
              COALESCE(b.value, 0)::int AS value,
-             COALESCE(b.value_coachs, 0)::int AS value_coachs
+             COALESCE(b.value_coachs, 0)::int AS value_coachs,
+             COALESCE(b.activites, 0)::int AS activites,
+             COALESCE(b.heures, 0)::int AS heures
       FROM partners pr
       LEFT JOIN (
         SELECT partner_id, SUM(effective_count)::int AS value,
-               SUM(effective_count) FILTER (WHERE par_coach)::int AS value_coachs
+               SUM(effective_count) FILTER (WHERE par_coach)::int AS value_coachs,
+               COUNT(*)::int AS activites,
+               SUM(duration_hours)::int AS heures
         FROM eff
         GROUP BY partner_id
       ) b ON b.partner_id = pr.id
@@ -307,13 +498,17 @@ router.get("/summary", authMiddleware, async (req, res) => {
       , agg AS (
         SELECT date_trunc('month', activity_date) AS month_start,
                COUNT(*)::int                           AS activities,
-               COALESCE(SUM(effective_count), 0)::int AS beneficiaries
+               COALESCE(SUM(effective_count), 0)::int AS beneficiaries,
+               COALESCE(SUM(estimated_count), 0)::int AS estimated,
+               COALESCE(SUM(duration_hours), 0)::int  AS hours
         FROM eff
         GROUP BY date_trunc('month', activity_date)
       )
       SELECT to_char(m.month_start, 'YYYY-MM')    AS month,
              COALESCE(a.activities, 0)::int        AS activities,
-             COALESCE(a.beneficiaries, 0)::int     AS beneficiaries
+             COALESCE(a.beneficiaries, 0)::int     AS beneficiaries,
+             COALESCE(a.estimated, 0)::int         AS estimated,
+             COALESCE(a.hours, 0)::int             AS hours
       FROM all_months m
       LEFT JOIN agg a ON a.month_start = m.month_start
       ORDER BY m.month_start ASC
@@ -355,6 +550,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
         CASE WHEN mode = 'ligne' THEN 'Ligne' ELSE 'Présentiel' END AS name,
         COALESCE(SUM(effective_count), 0)::int AS value,
         COUNT(DISTINCT activity_id)::int AS activities_count,
+        COALESCE(SUM(duration_hours), 0)::int AS heures,
         CASE WHEN mode = 'ligne' THEN '#6366f1' ELSE '#f97316' END AS color
       FROM eff
       GROUP BY mode
@@ -544,6 +740,8 @@ router.get("/summary", authMiddleware, async (req, res) => {
         value_coachs: pourPartenaire(req.user.role) ? 0 : r.value_coachs || 0,
         objective: r.objective_beneficiaries || 0,
         reserve: calcul,
+        activites: r.activites || 0,
+        heures: r.heures || 0,
       };
     });
 
@@ -615,6 +813,9 @@ router.get("/summary", authMiddleware, async (req, res) => {
           : 0,
       /* Les nombres, pour que l'écran puisse dire « 12 activités » et mener
          à leur liste. */
+      participants_total: dq.participants_total,
+      participants_missing_contact: dq.missing_contact,
+      participants_missing_gender: dq.missing_gender,
       activities_total: dq.activities_total,
       activities_missing_device: dq.missing_device,
       activities_missing_partner: dq.missing_partner,
@@ -670,8 +871,16 @@ router.get("/summary", authMiddleware, async (req, res) => {
       };
     }
 
+    const details = req.query.details === "1"
+      ? await detailsDuRapport({ req, baseCte, lignesCte, params })
+      : null;
+
+    /* Le dernier jour compté : les activités à venir n'entrent pas dans les
+       chiffres, même quand la période choisie court jusqu'à la fin de l'année. */
+    const aujourdhui = new Date().toISOString().slice(0, 10);
+
     res.json({
-      meta: { year, from, to },
+      meta: { year, from, to, arrete_au: to < aujourdhui ? to : aujourdhui },
       rapprochement,
       totals: {
         activities: totals.activities,
@@ -691,6 +900,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
         participants_estimated: totauxPlafonnes.estime,
         participants_estimated_reels: totals.participants_estimated,
         hours: totals.hours,
+        activites_sans_duree: totals.sans_duree,
         partners_active: partnersActive,
       },
       gender,
@@ -713,6 +923,7 @@ router.get("/summary", authMiddleware, async (req, res) => {
       },
       dataQuality,
       locations: locationsRes.rows,
+      ...(details ? { details } : {}),
     });
   } catch (err) {
     console.error(err);

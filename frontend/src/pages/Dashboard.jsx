@@ -47,7 +47,7 @@ import api from "../api";
 import { useAuth } from "../auth/useAuth";
 import { PageHeader } from "../components/ui";
 import { lireReserve, BadgeReserve } from "../components/Reserve";
-import RapportMensuelModal from "./RapportMensuel";
+import RapportMensuelModal, { parametresDuTableau } from "./RapportMensuel";
 
 const markerIcon = new L.Icon({
   iconUrl:
@@ -116,16 +116,8 @@ export default function Dashboard() {
   }, [role, user]);
 
   useEffect(() => {
-    const params = { year: filters.year };
-    if (filters.date_from && filters.date_to) {
-      params.from = filters.date_from;
-      params.to = filters.date_to;
-    } else {
-      if (filters.month) params.month = filters.month;
-    }
-    if (filters.partner_id) params.partner_id = filters.partner_id;
-    if (filters.device_id) params.device_id = filters.device_id;
-    if (filters.gender) params.gender = filters.gender;
+    /* Les mêmes paramètres que le rapport : il demande ce que la page affiche. */
+    const params = parametresDuTableau(filters);
 
     /* Pour le moment, le partenaire ne voit pas ses coachs : la carte de
        leurs réalisations n'est plus que l'objectif du coach lui-même. */
@@ -213,11 +205,9 @@ export default function Dashboard() {
   const handleExport = async () => {
     try {
       setExporting(true);
-      const params = { year: filters.year };
-      if (filters.month) params.month = filters.month;
-      if (filters.partner_id) params.partner_id = filters.partner_id;
-      if (filters.device_id) params.device_id = filters.device_id;
-      if (filters.gender) params.gender = filters.gender;
+      /* La plage de dates personnalisée était ignorée : l'export portait
+         sur l'année entière quand l'écran montrait une autre période. */
+      const params = parametresDuTableau(filters);
 
       const res = await api.get("/dashboard/export", {
         params,
@@ -602,7 +592,12 @@ export default function Dashboard() {
           value={`${totals.hours ?? 0}h`}
           icon={Clock}
           accent="from-indigo-500 to-indigo-600"
-          hint="Volume pédagogique"
+          /* Les heures sont celles saisies sur chaque activité : sans durée,
+             une activité compte zéro. Le dire, sinon le total passe pour
+             complet. */
+          hint={Number(totals.activites_sans_duree || 0) > 0
+            ? `${totals.activites_sans_duree} activité${totals.activites_sans_duree > 1 ? "s" : ""} sans durée (0 h)`
+            : "Volume pédagogique"}
         />
       </section>
 
@@ -702,7 +697,6 @@ export default function Dashboard() {
 
       {showRapport && (
         <RapportMensuelModal
-          summary={summary}
           filters={filters}
           partners={partners}
           devices={devices}
@@ -732,13 +726,13 @@ function RapprochementChiffres({ r }) {
     { libelle: "Inscriptions sur toutes les listes, toutes dates, réserve comprise", valeur: r.inscriptions_toutes_periodes, total: true },
     /* Absente d'une réponse plus ancienne du serveur : la ligne n'apparaît pas. */
     ...(r.rejetees != null
-      ? [{ libelle: "Activités rejetées, en attente de correction et de validation", valeur: -r.rejetees }]
+      ? [{ libelle: "Activités rejetées, en attente de correction et de validation", valeur: -r.rejetees, moins: true }]
       : []),
-    { libelle: "Activités en dehors de la période affichée", valeur: -r.hors_periode },
-    { libelle: "Activités à venir, pas encore réalisées", valeur: -r.a_venir },
+    { libelle: "Activités en dehors de la période affichée", valeur: -r.hors_periode, moins: true },
+    { libelle: "Activités à venir, pas encore réalisées", valeur: -r.a_venir, moins: true },
     { libelle: "Inscriptions de la période", valeur: r.inscriptions_periode, total: true },
-    { libelle: "Au-delà de l'objectif des partenaires (réserve)", valeur: -r.reserve_partenaires },
-    { libelle: "Au-delà de l'objectif des coachs (réserve)", valeur: -r.reserve_coachs },
+    { libelle: "Au-delà de l'objectif des partenaires (réserve)", valeur: -r.reserve_partenaires, moins: true },
+    { libelle: "Au-delà de l'objectif des coachs (réserve)", valeur: -r.reserve_coachs, moins: true },
     { libelle: "Bénéficiaires enregistrés — liste nominative", valeur: r.enregistres, total: true, fort: true },
     { libelle: "Effectifs estimés des activités sans liste", valeur: r.sans_liste },
     { libelle: "Bénéficiaires estimés — enregistrés + effectifs estimés", valeur: r.estimes, total: true, fort: true },
@@ -759,11 +753,12 @@ function RapprochementChiffres({ r }) {
           {lignes.map((l) => (
             <tr key={l.libelle} className={l.total ? "border-t border-slate-200" : ""}>
               <td className={`py-1.5 pr-3 ${l.total ? "font-medium text-slate-900" : "pl-4 text-slate-600"} ${l.fort ? "font-semibold" : ""}`}>
-                {!l.total && (l.valeur < 0 ? "− " : "+ ")}
+                {/* Le signe tient à l'étape : une soustraction nulle s'écrivait « + 0 ». */}
+                {!l.total && (l.moins ? "− " : "+ ")}
                 {l.libelle}
               </td>
-              <td className={`py-1.5 text-right tabular-nums ${l.total ? "font-semibold text-slate-900" : l.valeur < 0 ? "text-rose-700" : "text-emerald-700"}`}>
-                {l.total ? n(l.valeur) : `${l.valeur < 0 ? "−" : "+"}${n(Math.abs(l.valeur))}`}
+              <td className={`py-1.5 text-right tabular-nums ${l.total ? "font-semibold text-slate-900" : l.moins ? "text-rose-700" : "text-emerald-700"}`}>
+                {l.total ? n(l.valeur) : Number(l.valeur) ? `${l.moins ? "−" : "+"}${n(Math.abs(l.valeur))}` : "0"}
               </td>
             </tr>
           ))}
