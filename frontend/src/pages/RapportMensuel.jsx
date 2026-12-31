@@ -43,6 +43,29 @@ export function parametresDuTableau(filters) {
   return params;
 }
 
+/* La même période, un an plus tôt, arrêtée au même jour : le bilan compare
+   à ce qui était fait à la même date. Rend null si la période est inconnue. */
+export function periodePrecedente(filters, meta) {
+  if (!meta?.from || !meta?.to) return null;
+  const fin = meta.arrete_au && meta.arrete_au < meta.to ? meta.arrete_au : meta.to;
+  const recule = (iso) => {
+    const md = iso.slice(5, 10) === "02-29" ? "02-28" : iso.slice(5, 10);
+    return `${Number(iso.slice(0, 4)) - 1}-${md}`;
+  };
+  const params = { ...parametresDuTableau(filters), year: Number(filters.year) - 1, from: recule(meta.from), to: recule(fin) };
+  delete params.month;
+  const anneeEntiere = !filters.month && !(filters.date_from && filters.date_to) && fin === meta.to;
+  return {
+    params,
+    libelle: anneeEntiere ? String(Number(filters.year) - 1) : `la même période de ${Number(meta.from.slice(0, 4)) - 1}`,
+  };
+}
+
+const MODES = {
+  bilan: { titre: "Bilan d'activités", court: "Bilan", fichier: "bilan-odc" },
+  detaille: { titre: "Rapport d'activités détaillé", court: "Rapport détaillé", fichier: "rapport-detaille-odc" },
+};
+
 /* ── Géométrie d'une page A4 à 96 ppp ── */
 const PAGE_W = 794;
 const PAGE_H = 1123;
@@ -195,7 +218,7 @@ function BarreGenre({ genre, total }) {
   );
 }
 
-function Couverture({ titrePeriode, periode, arrete, filtres, genereLe }) {
+function Couverture({ titreDocument, titrePeriode, periode, arrete, filtres, genereLe }) {
   return (
     <div style={{ background: "linear-gradient(135deg,#FF7900 0%,#DE6A00 100%)", padding: "30px 44px 24px", color: "#fff" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 24 }}>
@@ -206,7 +229,7 @@ function Couverture({ titrePeriode, periode, arrete, filtres, genereLe }) {
             <img src={LOGO_INSIDE_ODC} alt="Inside ODC Sénégal" style={{ height: 38, display: "inline-block", verticalAlign: "top" }} />
           </div>
           <div style={{ fontSize: 10.5, letterSpacing: "0.15em", textTransform: "uppercase", opacity: 0.85 }}>Inside ODC Sénégal</div>
-          <div style={{ fontSize: 26, fontWeight: 700, marginTop: 6, lineHeight: 1.2 }}>Rapport d&apos;activités</div>
+          <div style={{ fontSize: 26, fontWeight: 700, marginTop: 6, lineHeight: 1.2 }}>{titreDocument}</div>
           <div style={{ fontSize: 17, fontWeight: 500, marginTop: 3, opacity: 0.92 }}>{titrePeriode}</div>
         </div>
         <div style={{ textAlign: "right", fontSize: 11, lineHeight: 1.6, opacity: 0.92 }}>
@@ -220,27 +243,178 @@ function Couverture({ titrePeriode, periode, arrete, filtres, genereLe }) {
   );
 }
 
+/* ── Âge et statut regroupés (le serveur les classe, voir
+   services/profilRegroupe.js) ── */
+const compteDe = (liste, cle) => (liste || []).find((x) => x.cle === cle)?.total || 0;
+const ageInconnu = (profil) => compteDe(profil?.tranches_age, "imprecis") + compteDe(profil?.tranches_age, "");
+const statutInconnu = (profil) => compteDe(profil?.categories_statut, "");
+function noteRegroupement(profil) {
+  return (
+    <>
+      Âges et statuts regroupés : sur les listes, la tranche d&apos;âge s&apos;écrit de {nf(profil.ecritures_age)} façon{profil.ecritures_age > 1 ? "s" : ""} et
+      le statut de {nf(profil.ecritures_statut)}. Un âge, une année ou une date de naissance donnent la tranche ; une tranche saisie à
+      cheval sur deux est classée selon son milieu (« 18-30 » va dans 18-25 ans) ; « 25 ans et plus », trop large, est un âge imprécis.
+      Les valeurs qui ne sont pas un statut (« Participant », « pending ») comptent comme non précisées.
+    </>
+  );
+}
+
+/* ── Éléments du bilan ── */
+function Variation({ actuel, precedent, libelle }) {
+  if (precedent == null || !Number(precedent)) return null;
+  const v = Math.round(((Number(actuel || 0) - Number(precedent)) * 100) / Number(precedent));
+  const couleur = v > 0 ? "#047857" : v < 0 ? "#b91c1c" : "#64748b";
+  return (
+    <div style={{ fontSize: 9.5, fontWeight: 600, color: couleur, marginTop: 5 }}>
+      {v > 0 ? "+" : v < 0 ? "−" : ""}{nf(Math.abs(v))} % par rapport à {libelle} ({nf(precedent)})
+    </div>
+  );
+}
+
+function GrandChiffre({ label, valeur, aide, couleur, variation, petit }) {
+  return (
+    <div style={{ background: petit ? "#f8fafc" : "#fff", border: petit ? "none" : "1px solid #e2e8f0", borderTop: `4px solid ${couleur}`, borderRadius: 10, padding: petit ? "9px 12px" : "12px 14px" }}>
+      <div style={{ fontSize: 9.5, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
+      <div style={{ fontSize: petit ? 20 : 28, fontWeight: 700, color: "#0f172a", lineHeight: 1.15, marginTop: 4 }}>{valeur}</div>
+      {aide && <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 4, lineHeight: 1.35 }}>{aide}</div>}
+      {variation}
+    </div>
+  );
+}
+
+/* Des barres horizontales ; leur longueur est la part du total.
+   Libellé, barre et nombre sur une même ligne : posé au-dessus de sa barre,
+   le libellé tombait dessus dans le PDF — html2canvas dessine le texte
+   quelques pixels plus bas qu'à l'écran. */
+function Barres({ titre, lignes, total, couleur = "#FF7900" }) {
+  return (
+    <div style={{ background: "#f8fafc", borderRadius: 10, padding: "10px 12px 6px" }}>
+      {titre && <div style={{ fontSize: 11.5, fontWeight: 700, color: "#334155", marginBottom: 6 }}>{titre}</div>}
+      {lignes.map((l) => (
+        <div key={l.nom} style={{ display: "grid", gridTemplateColumns: "128px 1fr 74px", alignItems: "center", gap: 8, fontSize: 10, lineHeight: 1.3, padding: "3px 0" }}>
+          <div style={{ color: l.discret ? "#64748b" : "#1e293b" }}>{l.nom}</div>
+          <div style={{ height: 8, background: "#e2e8f0", borderRadius: 4, overflow: "hidden" }}>
+            <div style={{ width: `${total ? Math.min(100, (l.n * 100) / total) : 0}%`, height: 8, borderRadius: 4, background: l.discret ? "#cbd5e1" : l.couleur || couleur }} />
+          </div>
+          <div style={{ textAlign: "right", whiteSpace: "nowrap", color: "#1e293b" }}>
+            <strong>{nf(l.n)}</strong> <span style={{ color: "#64748b" }}>· {part(l.n, total)}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Histogramme({ mois }) {
+  const max = Math.max(1, ...mois.map((m) => m.n));
+  const H = 96;
+  return (
+    <div style={{ background: "#f8fafc", borderRadius: 10, padding: "12px 12px 8px" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: H + 16 }}>
+        {mois.map((m) => (
+          <div key={m.cle} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: H + 16 }}>
+            <div style={{ fontSize: 8.5, color: "#334155", marginBottom: 2, whiteSpace: "nowrap" }}>{m.n ? nf(m.n) : ""}</div>
+            <div style={{ width: "100%", height: m.n ? Math.max(2, Math.round((m.n * H) / max)) : 0, background: m.n === max ? "#FF7900" : "#fdba74", borderRadius: "3px 3px 0 0" }} />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 6, borderTop: "1px solid #cbd5e1", paddingTop: 4 }}>
+        {mois.map((m) => (
+          <div key={m.cle} style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 9, color: "#64748b", whiteSpace: "nowrap" }}>{m.court}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LigneObjectif({ nom, retenu, objectif, pct, realise }) {
+  const couleur = pct >= 100 ? "#10b981" : pct >= 50 ? "#FF7900" : "#ef4444";
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "180px 1fr 130px 50px", alignItems: "center", gap: 10, fontSize: 10.5, padding: "5px 0", borderBottom: "1px solid #eef2f7" }}>
+      <div style={{ fontWeight: 600, color: "#1e293b" }}>{nom}</div>
+      <div style={{ height: 10, background: "#e2e8f0", borderRadius: 5, overflow: "hidden" }}>
+        {objectif > 0 && <div style={{ width: `${Math.min(100, pct)}%`, height: 10, background: couleur }} />}
+      </div>
+      <div style={{ textAlign: "right", color: "#475569" }}>
+        {objectif > 0 ? <>{nf(retenu)} / {nf(objectif)}</> : <>{nf(realise)} · sans objectif</>}
+      </div>
+      <div style={{ textAlign: "right", fontWeight: 700, color: objectif > 0 ? "#0f172a" : "#94a3b8" }}>{objectif > 0 ? `${pct} %` : "—"}</div>
+    </div>
+  );
+}
+
+function Puces({ items }) {
+  return (
+    <div style={{ display: "grid", gap: 5 }}>
+      {items.map((x, i) => (
+        <div key={i} style={{ display: "flex", gap: 8, fontSize: 11, lineHeight: 1.45, color: "#1e293b" }}>
+          <span style={{ color: "#FF7900", fontWeight: 700 }}>•</span>
+          <span>{x}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* Les premiers d'une répartition, le reste réuni, « Non renseigné » à part. */
+function premiers(lignes, n = 6, nonRenseigne = "Non renseigné") {
+  const connus = lignes.filter((l) => l.nom !== nonRenseigne && l.n > 0).sort((a, b) => b.n - a.n);
+  const inconnu = lignes.filter((l) => l.nom === nonRenseigne).reduce((a, l) => a + l.n, 0);
+  const tete = connus.slice(0, n);
+  const reste = connus.slice(n);
+  return [
+    ...tete,
+    ...(reste.length ? [{ nom: `Autres (${nf(reste.length)})`, n: reste.reduce((a, l) => a + l.n, 0), discret: true }] : []),
+    ...(inconnu ? [{ nom: nonRenseigne, n: inconnu, discret: true }] : []),
+  ];
+}
+
 /* ── Le contenu, en blocs à paginer ──
  *
  * Chaque bloc porte un type : « titre » reste avec ce qui le suit, « entete »
  * avec la première ligne de son tableau, et une « ligne » qui ouvre une page
  * y fait reprendre l'en-tête de son tableau. */
-function construireBlocs(s, { role, filters }) {
-  const isAdmin = role === "admin";
-  const isCoach = role === "coach";
-  const t = s.totals || {};
-  const d = s.details || {};
-  const reels = Number(t.participants_reels ?? t.participants ?? 0);
+function fabriqueDeBlocs() {
   const blocs = [];
   const ajouter = (type, rendu, extra = {}) => blocs.push({ type, rendu, espace: type === "ligne" || type === "entete" ? 0 : 10, ...extra });
   const finTableau = () => { if (blocs.length) blocs[blocs.length - 1].espace = 14; };
-
   const tableau = (id, colonnes, lignes, total, taille) => {
     ajouter("entete", <Entete colonnes={colonnes} />, { table: id });
     lignes.forEach((cellules, i) => ajouter("ligne", <Ligne colonnes={colonnes} cellules={cellules} pair={i % 2 === 1} taille={taille} />, { table: id }));
     if (total) ajouter("ligne", <Ligne colonnes={colonnes} cellules={total} total taille={taille} />, { table: id });
     finTableau();
   };
+  /* Un petit tableau d'un seul tenant : il passe entier à la page suivante
+     plutôt que d'y laisser deux lignes. */
+  const tableauEntier = (colonnes, lignes, total) => {
+    ajouter("bloc", (
+      <div>
+        <Entete colonnes={colonnes} />
+        {lignes.map((cellules, i) => <Ligne key={i} colonnes={colonnes} cellules={cellules} pair={i % 2 === 1} />)}
+        {total && <Ligne colonnes={colonnes} cellules={total} total />}
+      </div>
+    ));
+    blocs[blocs.length - 1].espace = 14;
+  };
+  return { blocs, ajouter, finTableau, tableau, tableauEntier };
+}
+
+/* La part de l'objectif retenue, partenaire par partenaire, telle que le
+   tableau de bord la calcule. */
+function objectifsDesPartenaires(s) {
+  return (s.beneficiariesByPartner || [])
+    .filter((p) => Number(p.value) > 0 || Number(p.objective) > 0)
+    .map((p) => ({ p, res: lireReserve(p.reserve, { objectif: p.objective, realise: p.value }) }))
+    .sort((a, b) => Number(b.p.value) - Number(a.p.value) || a.p.name.localeCompare(b.p.name, "fr"));
+}
+
+function construireBlocs(s, { role, filters }) {
+  const isAdmin = role === "admin";
+  const isCoach = role === "coach";
+  const t = s.totals || {};
+  const d = s.details || {};
+  const reels = Number(t.participants_reels ?? t.participants ?? 0);
+  const { blocs, ajouter, finTableau, tableau } = fabriqueDeBlocs();
 
   /* 1. Indicateurs clés */
   const sansListe = Number(t.participants_estimated || 0) - Number(t.participants || 0);
@@ -313,7 +487,7 @@ function construireBlocs(s, { role, filters }) {
   }
 
   /* 3. Profil des bénéficiaires */
-  const profil = d.profil || { genre: { F: 0, H: 0, autre: 0 }, ages: [], statuts: [] };
+  const profil = d.profil || { genre: { F: 0, H: 0, autre: 0 }, tranches_age: [], categories_statut: [] };
   ajouter("titre", <Titre>Profil des bénéficiaires</Titre>);
   if (!reels) ajouter("bloc", <Note>Aucune inscription sur une liste nominative pour cette période.</Note>);
   else ajouter("bloc", <BarreGenre genre={profil.genre} total={reels} />);
@@ -333,8 +507,13 @@ function construireBlocs(s, { role, filters }) {
       lignes.map((x) => [x.libelle, nf(x.F), nf(x.H), nf(x.autre), nf(x.total), part(x.total, reels)]),
       ["Total", nf(somme("F")), nf(somme("H")), nf(somme("autre")), nf(somme("total")), part(somme("total"), reels)]);
   };
-  tableProfil("ages", "Par tranche d'âge", "Tranche d'âge", profil.ages);
-  tableProfil("statuts", "Par statut", "Statut", profil.statuts);
+  /* Regroupées : les listes écrivent l'âge et le statut de centaines de
+     façons, et le rapport en listait autant de lignes. */
+  tableProfil("ages", "Par tranche d'âge", "Tranche d'âge", (profil.tranches_age || []).filter((x) => x.total > 0));
+  tableProfil("statuts", "Par statut", "Statut", (profil.categories_statut || []).filter((x) => x.total > 0));
+  if (reels && profil.ecritures_age) {
+    ajouter("bloc", <Note>{noteRegroupement(profil)}</Note>);
+  }
 
   /* 4. Évolution mensuelle */
   const mois = s.trends || [];
@@ -378,11 +557,9 @@ function construireBlocs(s, { role, filters }) {
     (s.beneficiariesByDevice || []).map((x) => ({ nom: propre(x.name), activites: x.activites, value: x.value, heures: x.heures })));
 
   if (!isCoach) {
-    const partenaires = (s.beneficiariesByPartner || [])
-      .filter((p) => Number(p.value) > 0 || Number(p.objective) > 0)
-      .sort((a, b) => Number(b.value) - Number(a.value) || a.name.localeCompare(b.name, "fr"));
+    const lignes = objectifsDesPartenaires(s);
     const sp = d.sans_partenaire;
-    if (partenaires.length || sp) {
+    if (lignes.length || sp) {
       ajouter("titre", <Titre>Par partenaire</Titre>);
       ajouter("bloc", (
         <Note>
@@ -400,10 +577,6 @@ function construireBlocs(s, { role, filters }) {
         { titre: "Atteint", largeur: "62px", align: "right" },
         { titre: "Réserve", largeur: "66px", align: "right" },
       ];
-      const lignes = partenaires.map((p) => {
-        const res = lireReserve(p.reserve, { objectif: p.objective, realise: p.value });
-        return { p, res };
-      });
       const somme = (f) => lignes.reduce((a, x) => a + f(x), 0);
       tableau("partenaires", cols,
         [
@@ -501,6 +674,10 @@ function construireBlocs(s, { role, filters }) {
       ["Activités sans partenaire", dq.activities_missing_partner, dq.activities_total, dq.activities_missing_partner_pct],
     ] : []),
     ["Activités sans durée (comptées 0 h)", t.activites_sans_duree, t.activities, t.activities ? Math.round((Number(t.activites_sans_duree || 0) * 100) / t.activities) : 0],
+    ...(reels ? [
+      ["Inscriptions sans âge exploitable", ageInconnu(profil), reels, Math.round((ageInconnu(profil) * 100) / reels)],
+      ["Inscriptions sans statut précisé", statutInconnu(profil), reels, Math.round((statutInconnu(profil) * 100) / reels)],
+    ] : []),
   ];
   ajouter("titre", <Titre>Qualité des données</Titre>);
   const colsQ = [
@@ -537,6 +714,323 @@ function construireBlocs(s, { role, filters }) {
   if (filters.gender) {
     ajouter("bloc", <Note>Rapport limité aux {GENRES[filters.gender] || filters.gender}.</Note>);
   }
+  return blocs;
+}
+
+/* ── Le bilan : les grandes lignes, pour les dirigeants ──
+ *
+ * Le rapport détaillé fait vingt-neuf pages sur une année : neuf pour les
+ * tranches d'âge, quatre pour les statuts, quatorze pour la liste des
+ * activités. Le bilan tient en deux ou trois : les chiffres clés et leur
+ * évolution sur un an, une synthèse en phrases, les objectifs, les grandes
+ * répartitions, les activités phares et ce qui fragilise les chiffres.
+ *
+ * Mêmes données que le détaillé, mêmes totaux ; seule la période précédente
+ * est demandée en plus, pour l'évolution. */
+function construireBilan(s, prec, { role, filters, textes }) {
+  const isCoach = role === "coach";
+  const isAdmin = role === "admin";
+  const t = s.totals || {};
+  const d = s.details || {};
+  const reels = Number(t.participants_reels ?? t.participants ?? 0);
+  const profil = d.profil || { genre: { F: 0, H: 0, autre: 0 }, tranches_age: [], categories_statut: [] };
+  const genre = profil.genre || { F: 0, H: 0, autre: 0 };
+  const { blocs, ajouter, tableau, tableauEntier } = fabriqueDeBlocs();
+  const pt = prec?.totals || null;
+  const libPrec = textes.libellePrecedent;
+
+  /* Répartitions */
+  const modes = (s.beneficiariesByMode || []).map((m) => ({ nom: modalite(m.name), n: Number(m.value || 0), activites: Number(m.activities_count || 0) }));
+  const enLigne = modes.filter((m) => m.nom === "En ligne").reduce((a, m) => a + m.n, 0);
+  const activitesEnLigne = modes.filter((m) => m.nom === "En ligne").reduce((a, m) => a + m.activites, 0);
+  const dispositifs = premiers((s.beneficiariesByDevice || []).map((x) => ({ nom: propre(x.name), n: Number(x.value || 0) })));
+  const lieuxBruts = (d.lieux || []).map((l) => ({ nom: propre(l.name), n: Number(l.value || 0) }));
+  const lieux = premiers(lieuxBruts);
+  const nbLieux = lieuxBruts.filter((l) => l.nom !== "Non renseigné" && l.n > 0).length;
+  const objectifs = isCoach ? [] : objectifsDesPartenaires(s);
+  const avecObjectif = objectifs.filter(({ res }) => res.objectif > 0);
+  const objTotal = avecObjectif.reduce((a, { res }) => a + res.objectif, 0);
+  const objRetenu = avecObjectif.reduce((a, { res }) => a + res.retenu, 0);
+  const objPct = objTotal ? Math.round((objRetenu * 100) / objTotal) : null;
+  const mois = (s.trends || []).map((m) => {
+    const [y, mm] = m.month.split("-").map(Number);
+    return { ...m, y, mm, date: new Date(y, mm - 1, 1) };
+  });
+  const plusieursAnnees = new Set(mois.map((m) => m.y)).size > 1;
+  const moisPhare = mois.length > 2 ? [...mois].sort((a, b) => Number(b.beneficiaries) - Number(a.beneficiaries))[0] : null;
+
+  /* 1. L'essentiel, en phrases */
+  const phrases = [];
+  const intro = filters.date_from && filters.date_to ? `Du ${jma(filters.date_from)} au ${jma(filters.date_to)}` : filters.month ? `En ${format(new Date(filters.year, Number(filters.month) - 1, 1), "MMMM yyyy", { locale: fr })}` : `En ${filters.year}`;
+  phrases.push(
+    <>
+      {intro}, <strong>{nf(t.activities)}</strong> activité{Number(t.activities) > 1 ? "s ont été réalisées" : " a été réalisée"} pour <strong>{nf(t.participants)}</strong> bénéficiaire{Number(t.participants) > 1 ? "s" : ""}
+      {Number(t.hours) > 0 && <>, soit <strong>{nf(t.hours)} h</strong> de formation</>}.
+      {Number(d.personnes) > 0 && Number(d.personnes) < reels && (
+        <> Les listes réunissent <strong>{nf(d.personnes)}</strong> personnes différentes
+          {Number(t.participants_en_reserve) > 0 && <> sur {nf(reels)} inscriptions réalisées</>} : une même personne suit souvent plusieurs activités.</>
+      )}
+    </>
+  );
+  if (pt && Number(pt.participants) > 0) {
+    const ecart = (a, b) => { const v = Math.round(((Number(a || 0) - Number(b)) * 100) / Number(b)); return `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(Math.abs(v))} %`; };
+    phrases.push(<>Par rapport à {libPrec} : {ecart(t.participants, pt.participants)} de bénéficiaires{Number(pt.activities) > 0 && <> et {ecart(t.activities, pt.activities)} d&apos;activités</>}.</>);
+  }
+  if (genre.F + genre.H > 0) {
+    phrases.push(<>Les femmes représentent <strong>{part(genre.F, genre.F + genre.H)}</strong> des bénéficiaires dont le genre est connu.</>);
+  }
+  const dispTete = dispositifs.find((x) => !x.discret);
+  const lieuTete = lieux.find((x) => !x.discret);
+  if (dispTete && reels) {
+    phrases.push(
+      <>
+        {dispTete.nom} est le premier dispositif, avec {part(dispTete.n, reels)} des bénéficiaires
+        {lieuTete && <>, et {lieuTete.nom} la première localité ({part(lieuTete.n, reels)})</>}.
+      </>
+    );
+  }
+  if (enLigne > 0 && enLigne < reels) {
+    phrases.push(<>{part(enLigne, reels)} des bénéficiaires ont suivi une activité en ligne.</>);
+  }
+  if (objPct != null) {
+    phrases.push(<>Les objectifs {avecObjectif.length > 1 ? "des partenaires" : "du partenaire"} sont atteints à <strong>{objPct} %</strong> ({nf(objRetenu)} sur {nf(objTotal)}).</>);
+  }
+  if (moisPhare && Number(moisPhare.beneficiaries) > 0) {
+    phrases.push(<>Le mois le plus actif a été {format(moisPhare.date, "MMMM yyyy", { locale: fr })} ({nf(moisPhare.beneficiaries)} bénéficiaires).</>);
+  }
+
+  ajouter("titre", <Titre>L&apos;essentiel</Titre>);
+  if (!Number(t.activities)) {
+    ajouter("bloc", <Note>Aucune activité réalisée sur cette période.</Note>);
+    return blocs;
+  }
+  ajouter("bloc", (
+    <div style={{ fontSize: 12, lineHeight: 1.6, color: "#1e293b", background: "#fff7ed", borderLeft: "4px solid #FF7900", borderRadius: 8, padding: "10px 14px" }}>
+      {phrases.map((ph, i) => <span key={i}>{ph}{" "}</span>)}
+    </div>
+  ));
+
+  /* 2. Les chiffres clés */
+  const sansListe = Number(t.participants_estimated || 0) - Number(t.participants || 0);
+  const sansDuree = Number(t.activites_sans_duree || 0);
+  const grands = [
+    {
+      label: "Bénéficiaires",
+      valeur: nf(t.participants),
+      aide: sansListe > 0 ? `et ${nf(sansListe)} estimés sur des activités sans liste` : "Inscrits sur les listes, comptés aux objectifs",
+      couleur: "#10b981",
+      variation: <Variation actuel={t.participants} precedent={pt?.participants} libelle={libPrec} />,
+    },
+    {
+      label: "Personnes différentes",
+      valeur: nf(d.personnes),
+      /* Comptées sur toutes les inscriptions réalisées, réserve comprise :
+         avec une grosse réserve, elles peuvent dépasser les bénéficiaires
+         comptés aux objectifs. On le dit. */
+      aide: Number(d.personnes) > 0
+        ? Number(t.participants_en_reserve) > 0
+          ? `Sur ${nf(reels)} inscriptions réalisées, réserve comprise`
+          : `${(reels / Number(d.personnes)).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} activité${reels / Number(d.personnes) >= 2 ? "s" : ""} par personne en moyenne`
+        : "Sur les listes de la période",
+      couleur: "#14b8a6",
+    },
+    {
+      label: "Activités",
+      valeur: nf(t.activities),
+      aide: "Réalisées sur la période",
+      couleur: "#FF7900",
+      variation: <Variation actuel={t.activities} precedent={pt?.activities} libelle={libPrec} />,
+    },
+    {
+      label: "Heures de formation",
+      valeur: `${nf(t.hours)} h`,
+      aide: sansDuree > 0 ? `Au moins : ${nf(sansDuree)} activité${sansDuree > 1 ? "s" : ""} sans durée saisie` : "Durées saisies sur les activités",
+      couleur: "#6366f1",
+      variation: <Variation actuel={t.hours} precedent={pt?.hours} libelle={libPrec} />,
+    },
+  ];
+  const petits = [
+    { label: "Femmes", valeur: part(genre.F, reels), aide: genre.F + genre.H > 0 ? `${part(genre.F, genre.F + genre.H)} des genres renseignés` : "Genre non renseigné", couleur: "#ec4899" },
+    { label: "En ligne", valeur: part(enLigne, reels), aide: `${nf(activitesEnLigne)} activité${activitesEnLigne > 1 ? "s" : ""} en ligne`, couleur: "#0ea5e9" },
+    { label: "Localités", valeur: nf(nbLieux), aide: lieuTete ? `${lieuTete.nom} en tête` : "Lieux des activités", couleur: "#8b5cf6" },
+    objPct != null
+      ? { label: "Objectifs atteints", valeur: `${objPct} %`, aide: `${nf(objRetenu)} sur ${nf(objTotal)}`, couleur: "#f59e0b" }
+      : isAdmin
+        ? { label: "Partenaires actifs", valeur: nf(t.partners_active), aide: "Partenaires engagés", couleur: "#f59e0b" }
+        : { label: "Dispositifs", valeur: nf(dispositifs.filter((x) => !x.discret).length), aide: "Mobilisés sur la période", couleur: "#f59e0b" },
+  ];
+  ajouter("titre", <Titre>Chiffres clés</Titre>);
+  ajouter("bloc", (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+      {grands.map((k) => <GrandChiffre key={k.label} {...k} />)}
+    </div>
+  ));
+  ajouter("bloc", (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+      {petits.map((k) => <GrandChiffre key={k.label} {...k} petit />)}
+    </div>
+  ));
+
+  /* 3. Les objectifs des partenaires — rien à montrer pour un partenaire
+     seul et sans objectif. */
+  if (avecObjectif.length || objectifs.length > 1) {
+    ajouter("titre", <Titre>{objectifs.length > 1 ? "Objectifs des partenaires" : "Objectif"}</Titre>);
+    objectifs.forEach(({ p, res }) => ajouter("ligne", (
+      <LigneObjectif nom={p.name} retenu={res.retenu} objectif={res.objectif} pct={res.pourcentage} realise={Number(p.value || 0)} />
+    ), { table: "objectifs" }));
+    if (avecObjectif.length > 1) {
+      ajouter("ligne", (
+        <div style={{ fontWeight: 700 }}>
+          <LigneObjectif nom="Ensemble" retenu={objRetenu} objectif={objTotal} pct={objPct} />
+        </div>
+      ), { table: "objectifs" });
+    }
+    blocs[blocs.length - 1].espace = 14;
+  }
+
+  /* 4. L'évolution */
+  if (mois.length > 1) {
+    ajouter("titre", <Titre>Bénéficiaires par mois</Titre>);
+    ajouter("bloc", (
+      <Histogramme
+        mois={mois.map((m) => ({
+          cle: m.month,
+          n: Number(m.beneficiaries || 0),
+          court: format(m.date, plusieursAnnees ? "MMM yy" : "MMM", { locale: fr }).replace(".", ""),
+        }))}
+      />
+    ));
+    if (mois.length >= 4) {
+      const trimestres = new Map();
+      for (const m of mois) {
+        const cle = `${m.y}-T${Math.ceil(m.mm / 3)}`;
+        const x = trimestres.get(cle) || { nom: `${Math.ceil(m.mm / 3)}${Math.ceil(m.mm / 3) === 1 ? "er" : "e"} trimestre${plusieursAnnees ? ` ${m.y}` : ""}`, activites: 0, n: 0, heures: 0 };
+        x.activites += Number(m.activities || 0);
+        x.n += Number(m.beneficiaries || 0);
+        x.heures += Number(m.hours || 0);
+        trimestres.set(cle, x);
+      }
+      const lignes = [...trimestres.values()];
+      const cols = [
+        { titre: "Trimestre", largeur: "1fr" },
+        { titre: "Activités", largeur: "90px", align: "right" },
+        { titre: "Bénéficiaires", largeur: "110px", align: "right" },
+        { titre: "Heures", largeur: "90px", align: "right" },
+        { titre: "Part", largeur: "70px", align: "right" },
+      ];
+      const somme = (k) => lignes.reduce((a, x) => a + x[k], 0);
+      const cellules = lignes.map((x) => [x.nom, nf(x.activites), nf(x.n), `${nf(x.heures)} h`, part(x.n, reels)]);
+      const total = ["Total", nf(somme("activites")), nf(somme("n")), `${nf(somme("heures"))} h`, part(somme("n"), reels)];
+      /* Une année tient en quatre lignes, d'un seul tenant ; une longue
+         période se pagine comme un tableau ordinaire. */
+      if (lignes.length <= 8) tableauEntier(cols, cellules, total);
+      else tableau("trimestres", cols, cellules, total);
+    }
+  }
+
+  /* 5. Les dispositifs et les territoires */
+  ajouter("titre", <Titre>Dispositifs et localités</Titre>);
+  ajouter("bloc", (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
+      <Barres titre={isCoach ? "Par dispositif" : "Par dispositif ou coach"} lignes={dispositifs} total={reels} />
+      <Barres titre="Par localité" lignes={lieux} total={reels} couleur="#8b5cf6" />
+    </div>
+  ));
+  if (modes.length > 1) {
+    const pres = reels - enLigne;
+    ajouter("bloc", (
+      <div style={{ background: "#f8fafc", borderRadius: 10, padding: "10px 12px" }}>
+        <div style={{ display: "flex", height: 12, borderRadius: 5, overflow: "hidden", background: "#e2e8f0", marginBottom: 7 }}>
+          <div style={{ width: `${reels ? (pres * 100) / reels : 0}%`, background: "#FF7900" }} />
+          <div style={{ width: `${reels ? (enLigne * 100) / reels : 0}%`, background: "#0ea5e9" }} />
+        </div>
+        <div style={{ display: "flex", gap: 22, fontSize: 11 }}>
+          <span><span style={{ color: "#FF7900", fontWeight: 700 }}>■</span> Présentiel : <strong>{nf(pres)}</strong> ({part(pres, reels)})</span>
+          <span><span style={{ color: "#0ea5e9", fontWeight: 700 }}>■</span> En ligne : <strong>{nf(enLigne)}</strong> ({part(enLigne, reels)})</span>
+        </div>
+      </div>
+    ));
+  }
+
+  /* 6. Qui sont les bénéficiaires */
+  if (reels) {
+    ajouter("titre", <Titre>Profil des bénéficiaires</Titre>);
+    ajouter("bloc", <BarreGenre genre={genre} total={reels} />);
+    const enBarres = (liste, inconnus) => (liste || [])
+      .filter((x) => x.total > 0)
+      .map((x) => ({ nom: x.libelle, n: x.total, discret: inconnus.includes(x.cle) }));
+    ajouter("bloc", (
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
+        <Barres titre="Par tranche d'âge" lignes={enBarres(profil.tranches_age, ["imprecis", ""])} total={reels} couleur="#14b8a6" />
+        <Barres titre="Par statut" lignes={enBarres(profil.categories_statut, [""])} total={reels} couleur="#6366f1" />
+      </div>
+    ));
+  }
+
+  /* 7. Les activités phares */
+  const phares = [...(d.activites || [])]
+    .sort((a, b) => Math.max(Number(b.estimes), Number(b.beneficiaires)) - Math.max(Number(a.estimes), Number(a.beneficiaires)))
+    .slice(0, 5)
+    .filter((a) => Math.max(Number(a.estimes), Number(a.beneficiaires)) > 0);
+  if (phares.length) {
+    ajouter("titre", <Titre>Activités phares</Titre>);
+    const cols = [
+      { titre: "Date", largeur: "78px" },
+      { titre: "Activité", largeur: "1fr" },
+      { titre: "Dispositif", largeur: "120px" },
+      { titre: "Lieu", largeur: "90px" },
+      { titre: "Bénéficiaires", largeur: "80px", align: "right" },
+    ];
+    tableauEntier(cols, phares.map((a) => [
+      dateActivite(a),
+      a.title,
+      propre(a.device_name),
+      a.location || "—",
+      nf(Math.max(Number(a.estimes), Number(a.beneficiaires))),
+    ]));
+  }
+
+  /* 8. Ce qui fragilise les chiffres */
+  const attention = [];
+  const pc = (n, total) => (total ? (Number(n || 0) * 100) / total : 0);
+  if (sansDuree > 0) {
+    attention.push(<>{nf(sansDuree)} activité{sansDuree > 1 ? "s" : ""} sur {nf(t.activities)} ({part(sansDuree, t.activities)}) n&apos;{sansDuree > 1 ? "ont" : "a"} pas de durée saisie : les {nf(t.hours)} h de formation sont un minimum.</>);
+  }
+  if (pc(genre.autre, reels) >= 5) attention.push(<>Genre non renseigné pour {part(genre.autre, reels)} des bénéficiaires.</>);
+  if (pc(ageInconnu(profil), reels) >= 5) {
+    attention.push(<>Âge absent ou inexploitable pour {part(ageInconnu(profil), reels)} des bénéficiaires ; la tranche d&apos;âge est saisie de {nf(profil.ecritures_age)} façons différentes sur les listes.</>);
+  }
+  if (pc(statutInconnu(profil), reels) >= 5) attention.push(<>Statut non précisé pour {part(statutInconnu(profil), reels)} des bénéficiaires.</>);
+  const lieuInconnu = lieuxBruts.find((l) => l.nom === "Non renseigné");
+  if (lieuInconnu && pc(lieuInconnu.n, reels) >= 5) {
+    const nAct = (d.lieux || []).filter((l) => propre(l.name) === "Non renseigné").reduce((a, l) => a + Number(l.activites || 0), 0);
+    attention.push(<>Lieu non renseigné pour {nf(nAct)} activité{nAct > 1 ? "s" : ""} ({part(lieuInconnu.n, reels)} des bénéficiaires).</>);
+  }
+  if (!isCoach) {
+    const ad = s.alerts?.devices || [];
+    if (ad.length) attention.push(<>Sans activité depuis plus de 60 jours : {ad.map((x) => x.name).join(", ")}.</>);
+    const ap = s.alerts?.partners || [];
+    if (ap.length) attention.push(<>Sous la moitié de leur objectif : {ap.map((x) => `${x.name} (${x.percent} %)`).join(", ")}.</>);
+  }
+  ajouter("titre", <Titre>Points d&apos;attention</Titre>);
+  ajouter("bloc", attention.length ? <Puces items={attention} /> : <Note>Aucun point d&apos;attention sur cette période.</Note>);
+
+  /* 9. Comment lire ces chiffres */
+  const enReserve = Number(t.participants_en_reserve || 0);
+  ajouter("bloc", (
+    <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 8, marginTop: 4 }}>
+      <Note>
+        <strong>Comment lire ces chiffres.</strong> Bénéficiaires : inscriptions sur les listes des activités réalisées, dans
+        la limite de l&apos;objectif de chaque partenaire — une personne qui suit trois activités compte trois fois ; les personnes
+        différentes, elles, ne comptent qu&apos;une fois.
+        {enReserve > 0 && <> {nf(enReserve)} inscriptions au-delà des objectifs sont en réserve, non comptées ; les répartitions portent sur toutes les inscriptions réalisées ({nf(reels)}).</>}
+        {" "}Âges et statuts sont regroupés en grandes catégories ; une tranche saisie à cheval sur deux est classée selon son milieu.
+        Le détail, activité par activité, est dans le rapport détaillé.
+      </Note>
+    </div>
+  ));
+
+  if (filters.gender) ajouter("bloc", <Note>Bilan limité aux {GENRES[filters.gender] || filters.gender}.</Note>);
   return blocs;
 }
 
@@ -581,8 +1075,13 @@ function Bloc({ bloc, children }) {
 export default function RapportMensuelModal({ filters, partners, devices, role, onClose }) {
   const toast = useToast();
   const [donnees, setDonnees] = useState(null);
+  const [precedent, setPrecedent] = useState(null);
   const [erreur, setErreur] = useState("");
-  const [pages, setPages] = useState(null);
+  /* Le bilan d'abord : c'est lui qu'on présente ; le détaillé reste à un clic. */
+  const [mode, setMode] = useState("bilan");
+  /* Les pages se rangent pour une liste de blocs donnée : tant qu'elles ne
+     sont pas rangées pour la liste affichée, on ne les montre pas. */
+  const [rangement, setRangement] = useState(null);
   const [generation, setGeneration] = useState(null);
   const mesureRef = useRef(null);
   const couvertureRef = useRef(null);
@@ -597,6 +1096,18 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
     return () => { actif = false; };
   }, [filters]);
 
+  /* La période précédente, pour l'évolution du bilan. Sans elle, le bilan
+     paraît quand même, sans les comparaisons. */
+  const prec = useMemo(() => periodePrecedente(filters, donnees?.meta), [filters, donnees]);
+  useEffect(() => {
+    if (!prec) return undefined;
+    let actif = true;
+    api.get("/dashboard/summary", { params: prec.params })
+      .then((res) => { if (actif) setPrecedent(res.data); })
+      .catch(() => { if (actif) setPrecedent(null); });
+    return () => { actif = false; };
+  }, [prec]);
+
   const textes = useMemo(() => {
     const per = libellesPeriode(filters, donnees?.meta);
     const nomDe = (liste, id) => (id ? liste.find((x) => String(x.id) === String(id))?.name : null);
@@ -605,13 +1116,22 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
       nomDe(devices, filters.device_id) && `Dispositif : ${nomDe(devices, filters.device_id)}`,
       filters.gender && `Genre : ${GENRES[filters.gender] || filters.gender}`,
     ].filter(Boolean);
-    return { ...per, filtres, genereLe: format(new Date(), "dd MMMM yyyy 'à' HH:mm", { locale: fr }) };
-  }, [filters, donnees, partners, devices]);
+    return {
+      ...per,
+      filtres,
+      titreDocument: MODES[mode].titre,
+      libellePrecedent: prec?.libelle,
+      genereLe: format(new Date(), "dd MMMM yyyy 'à' HH:mm", { locale: fr }),
+    };
+  }, [filters, donnees, partners, devices, mode, prec]);
 
-  const blocs = useMemo(
-    () => (donnees ? construireBlocs(donnees, { role, filters }) : []),
-    [donnees, role, filters]
-  );
+  const blocs = useMemo(() => {
+    if (!donnees) return [];
+    return mode === "bilan"
+      ? construireBilan(donnees, precedent, { role, filters, textes })
+      : construireBlocs(donnees, { role, filters });
+  }, [donnees, precedent, role, filters, mode, textes]);
+  const pages = rangement && rangement.blocs === blocs ? rangement.pages : null;
 
   /* Mesurer chaque bloc à sa largeur réelle, une fois les polices prêtes. */
   useLayoutEffect(() => {
@@ -621,7 +1141,7 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
       if (!actif || !mesureRef.current) return;
       const hauteurs = [...mesureRef.current.children].map((el) => el.getBoundingClientRect().height);
       const hCouv = couvertureRef.current?.getBoundingClientRect().height || 0;
-      setPages(paginer(blocs, hauteurs, hCouv));
+      setRangement({ blocs, pages: paginer(blocs, hauteurs, hCouv) });
     };
     mesurer();
     document.fonts?.ready?.then(mesurer);
@@ -661,7 +1181,7 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
         : filters.month
           ? `${filters.year}-${String(filters.month).padStart(2, "0")}`
           : String(filters.year);
-      pdf.save(`rapport-odc-${etiquette}.pdf`);
+      pdf.save(`${MODES[mode].fichier}-${etiquette}.pdf`);
     } catch (err) {
       console.error("Erreur PDF:", err);
       toast.error("La génération du PDF a échoué.");
@@ -677,11 +1197,27 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
     <div className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center overflow-y-auto py-6 px-4">
       <div className="w-full" style={{ maxWidth: PAGE_W }}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <p className="text-white font-medium text-sm">
-            {prete
-              ? `Aperçu du rapport — ${pages.length} page${pages.length > 1 ? "s" : ""}, telles qu'elles seront dans le PDF`
-              : "Préparation du rapport…"}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl bg-white/10 p-1" role="group" aria-label="Type de rapport">
+              {Object.entries(MODES).map(([cle, m]) => (
+                <button
+                  key={cle}
+                  type="button"
+                  onClick={() => setMode(cle)}
+                  aria-pressed={mode === cle}
+                  disabled={Boolean(generation)}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === cle ? "bg-white text-slate-900" : "text-white hover:bg-white/10"}`}
+                >
+                  {m.court}
+                </button>
+              ))}
+            </div>
+            <p className="text-white font-medium text-sm">
+              {prete
+                ? `${pages.length} page${pages.length > 1 ? "s" : ""}, telles qu'elles seront dans le PDF`
+                : "Préparation…"}
+            </p>
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={telecharger}
@@ -741,7 +1277,7 @@ export default function RapportMensuelModal({ filters, partners, devices, role, 
                     ))}
                   </div>
                   <div style={{ position: "absolute", left: MARGE_X, right: MARGE_X, bottom: 18, borderTop: "1px solid #e2e8f0", paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 9.5, color: "#94a3b8" }}>
-                    <span>Inside ODC Sénégal · Rapport d&apos;activités · {textes.periode}</span>
+                    <span>Inside ODC Sénégal · {textes.titreDocument} · {textes.periode}</span>
                     <span>Page {n + 1} / {pages.length}</span>
                   </div>
                 </div>

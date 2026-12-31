@@ -8,6 +8,7 @@ const { CAS_ZONE } = require("../services/budget");
 const { comptee, rejeteeEnAttente } = require("../services/activitesRejetees");
 const { journalPret } = require("../migrations/journalActivite");
 const { pourCoach, pourPartenaire, LIBELLE_COACHS } = require("../services/cloisonnementCoachs");
+const { TRANCHES_AGE, CATEGORIES_STATUT, trancheAge, categorieStatut, plier } = require("../services/profilRegroupe");
 const router = express.Router();
 
 /* Les chiffres écartent les activités rejetées tant qu'elles ne sont pas
@@ -120,7 +121,7 @@ function buildFilters(req) {
  * coachs — seulement leur somme. */
 async function detailsDuRapport({ req, baseCte, lignesCte, params }) {
   const role = req.user.role;
-  const [activitesRes, profilRes, lieuxRes] = await Promise.all([
+  const [activitesRes, profilRes, personnesRes, lieuxRes] = await Promise.all([
     pool.query(`
       ${baseCte}
       SELECT activity_id AS id, title, partner_id,
@@ -133,16 +134,29 @@ async function detailsDuRapport({ req, baseCte, lignesCte, params }) {
       FROM eff
       ORDER BY activity_date, activity_id
     `, params),
+    /* L'année de l'activité sert à lire une année ou une date de naissance
+       saisie à la place de la tranche. */
     pool.query(`
       ${baseCte}
       ${lignesCte}
       SELECT COALESCE(btrim(p.age_range), '') AS age,
              COALESCE(btrim(p.statut), '')    AS statut,
              COALESCE(l.genre, '')            AS genre,
+             EXTRACT(YEAR FROM a.activity_date)::int AS annee,
              COUNT(*)::int                    AS n
       FROM lignes l
       JOIN participants p ON p.id = l.participant_id
-      GROUP BY 1, 2, 3
+      JOIN activities a ON a.id = l.activity_id
+      GROUP BY 1, 2, 3, 4
+    `, params),
+    /* Une même personne suit souvent plusieurs activités : les fiches
+       réunies sous une même identité ne comptent qu'une fois. */
+    pool.query(`
+      ${baseCte}
+      ${lignesCte}
+      SELECT COUNT(DISTINCT COALESCE(p.personne_id, -p.id))::int AS personnes
+      FROM lignes l
+      JOIN participants p ON p.id = l.participant_id
     `, params),
     pool.query(`
       ${baseCte}
@@ -192,56 +206,43 @@ async function detailsDuRapport({ req, baseCte, lignesCte, params }) {
     activites,
     activites_coachs: activitesCoachs,
     profil: profilDesInscriptions(profilRes.rows),
+    personnes: personnesRes.rows[0]?.personnes ?? 0,
     lieux: lieuxRes.rows,
     sans_partenaire: sansPartenaire,
   };
 }
 
-/* Genre, tranche d'âge et statut, à partir des comptes (âge, statut, genre).
+/* Genre, tranche d'âge et statut, à partir des comptes (âge, statut, genre,
+ * année de l'activité).
  *
- * Les valeurs sont celles des listes, écrites de plusieurs façons : « 18-25 »
- * et « 18-25 ans », « Étudiant » et « etudiant ». On les range sous une même
- * clé et on garde l'écriture la plus fréquente ; rien n'est réécrit en base. */
+ * L'âge et le statut sont ramenés à quelques catégories (services/
+ * profilRegroupe.js) : leurs écritures se comptent par centaines, et le
+ * rapport en listait autant de lignes. On garde le nombre d'écritures
+ * différentes, que le rapport cite comme point d'attention. */
 function profilDesInscriptions(rows) {
-  const plier = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-  const cleAge = (v) => plier(v).replace(/\bans?\b/g, "").replace(/\s+/g, "");
   const sexe = (g) => (g === "F" ? "F" : g === "H" ? "H" : "autre");
-
+  const vide = (liste) => new Map(liste.map((c) => [c.cle, { ...c, total: 0, F: 0, H: 0, autre: 0 }]));
   const genre = { F: 0, H: 0, autre: 0 };
-  const parAge = new Map();
-  const parStatut = new Map();
-  const ranger = (map, cle, libelle, g, n) => {
-    if (!map.has(cle)) map.set(cle, { libelles: new Map(), total: 0, F: 0, H: 0, autre: 0 });
-    const x = map.get(cle);
-    x.libelles.set(libelle, (x.libelles.get(libelle) || 0) + n);
-    x.total += n;
-    x[g] += n;
-  };
+  const parAge = vide(TRANCHES_AGE);
+  const parStatut = vide(CATEGORIES_STATUT);
+  const ecrituresAge = new Set();
+  const ecrituresStatut = new Set();
   for (const r of rows) {
     const g = sexe(r.genre);
     genre[g] += r.n;
-    ranger(parAge, cleAge(r.age), r.age, g, r.n);
-    ranger(parStatut, plier(r.statut), r.statut, g, r.n);
+    const a = parAge.get(trancheAge(r.age, r.annee));
+    a.total += r.n; a[g] += r.n;
+    const st = parStatut.get(categorieStatut(r.statut));
+    st.total += r.n; st[g] += r.n;
+    if (r.age) ecrituresAge.add(plier(r.age));
+    if (r.statut) ecrituresStatut.add(plier(r.statut));
   }
-  const lignes = (map, videLibelle) => [...map.entries()].map(([cle, x]) => ({
-    cle,
-    libelle: cle ? [...x.libelles.entries()].sort((a, b) => b[1] - a[1])[0][0] : videLibelle,
-    total: x.total, F: x.F, H: x.H, autre: x.autre,
-  }));
-  /* Les tranches dans l'ordre des âges ; « Moins de 18 » d'abord, « Plus de
-     45 » après les tranches qu'il suit, la case vide à la fin. */
-  const rangAge = (cle) => {
-    if (!cle) return Infinity;
-    const n = Number((cle.match(/\d+/) || [])[0]);
-    if (Number.isNaN(n)) return 1e6;
-    if (/moins|<|^-/.test(cle)) return n - 0.5;
-    if (/plus|>|\+/.test(cle)) return n + 0.5;
-    return n;
-  };
   return {
     genre,
-    ages: lignes(parAge, "Non renseignée").sort((a, b) => rangAge(a.cle) - rangAge(b.cle) || a.libelle.localeCompare(b.libelle, "fr")),
-    statuts: lignes(parStatut, "Non renseigné").sort((a, b) => (!a.cle) - (!b.cle) || b.total - a.total),
+    tranches_age: [...parAge.values()],
+    categories_statut: [...parStatut.values()],
+    ecritures_age: ecrituresAge.size,
+    ecritures_statut: ecrituresStatut.size,
   };
 }
 
